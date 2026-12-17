@@ -1,0 +1,135 @@
+.remotePlate{padding:14px 11px 11px;background:#05111c;border:1px solid var(--line);border-radius:5px}
+.remotePlate button{touch-action:manipulation}
+.remoteWire{display:grid;grid-template-columns:minmax(0,1fr) min(206px,47vw) minmax(0,1fr);align-items:stretch;gap:8px}
+.remotePorts{display:grid;grid-template-rows:repeat(3,1fr);align-items:center;line-height:1.3;font-size:clamp(10px,2.9vw,13px);color:var(--ice)}
+.remotePorts:first-child{text-align:right}
+.remotePorts .bad{color:#ff917a}
+.remotePorts .out{color:var(--amber)}
+.remoteTiles,.remoteClocks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.remoteTiles button,.remoteClocks button{color:#9db5c7;background:#122334;border:1px solid #314a5c;border-radius:4px;white-space:normal}
+.remoteTiles button{aspect-ratio:1}
+.remoteTiles button.lit,.remoteClocks button.lit{color:var(--ice);border-color:#4ba2b3;background:#103340}
+.remoteTiles button:hover,.remoteClocks button:hover{background:#264256;border-color:var(--ice)}
+.remoteTiles svg,.remoteClocks svg{width:100%;height:auto;pointer-events:none}
+.remoteTiles .lit svg{filter:drop-shadow(0 0 3px #2ccadd88)}
+.remoteBar{display:flex;gap:8px;justify-content:space-between;align-items:center;color:#a9c5d9;font-size:12px;margin-top:12px}
+.remoteBar button{color:#e2f3ff;border:1px solid #66839689;padding:6px 11px;min-height:32px;border-radius:4px}
+.remoteClocks{gap:7px}.remoteClocks button{flex-direction:column;gap:5px;padding:8px 4px;color:#ffce83;font-size:13px}
+.remoteClocks svg{max-width:118px}
+.remoteClocks b{font:600 15px var(--mono)}
+.remoteClocks small{color:#b7c8d5;line-height:1.4}
+.remotePlate + #feedback{margin-top:7px;font-size:13px}
+
+/* Terminal instruments share controls with the pressure-suit HUD. */
+#panel.puzzlePanel{width:min(562px,94vw);padding:clamp(16px,3.1vmin,26px)}
+#panel.puzzlePanel h2{margin-bottom:9px}
+#panel.puzzlePanel p{margin:7px 0 13px;line-height:1.65}
+.puzzlePanel .puzzle{margin-top:10px;padding:15px}
+.puzzlePanel .note{padding:10px 14px;line-height:1.65;margin:10px 0 0}
+.puzzlePanel .row.end{margin-top:14px}
+.puzzlePanel[data-task=power]{border-top-color:#ffb561!important}
+.puzzlePanel[data-task=clock]{border-top-color:#f4db99!important}
+.puzzlePanel[data-task=control]{border-top-color:#95ffe2!important}
+.puzzlePanel[data-task=ice]{border-top-color:#91c6ff!important}
+.remoteBar button:hover{border-color:var(--ice);background:#153447}
+.remoteBar button{font-size:12px}
+.remainingTurns{display:grid;grid-template-columns:repeat(3,2.2em);gap:3px;text-align:center;margin:7px auto;width:max-content;font:600 16px var(--mono)}
+.remainingTurns span{padding:3px;background:#1c303b;color:#fff6eb}
+
+.loadBar{margin:0 0 13px;color:#aec7d5;line-height:1.3;font-size:13px}
+.loadBar>div,.fusePlate,.waveLabels,.traceTimes,.trackLine{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.loadBar b{font:600 15px var(--mono);color:inherit}
+.loadBar i{display:block;background:#1c3245;height:5px;margin-top:6px}
+.loadBar i span{height:100%;display:block;background:currentColor}
+.loadBar.met{color:#92ffcd}
+.loadBar.over{color:#ff9566}
+.powerRack .switches{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.powerRack .switches button{padding:8px 12px 10px;gap:4px;align-items:stretch}
+.powerRack .switches i{width:100%;height:3px;margin:3px 0 6px;box-shadow:none}
+.powerRack .switches button.on{border-color:#e39547;color:#ffbc76;background:#3c2d22}
+.powerRack .switches button:hover{border-color:#9eccdf}
+.powerRack .switches small{font-size:11px;font-weight:500;letter-spacing:.03em}
+.fusePlate b{font-size:15px}
+.powerRack .switches button span:not(.fusePlate){font-size:17px;color:#eef8ff}
+.waveLabels{justify-content:flex-start;color:var(--ice);font-size:13px;gap:18px;margin-bottom:8px}
+.waveLabels small{margin-left:auto;color:#9bb6c7;font:13px var(--mono)}
+.waveLabels span:first-child{color:var(--amber)}
+.waveLabels span:before{content:'';display:inline-block;width:19px;height:3px;margin:0 7px 3px 0;background:currentColor}
+.signalRack .wave{height:102px;border:1px solid #213b4a;background-size:12.5% 25%}
+.signalRack .adjust{margin:6px 0 0;display:grid;grid-template-columns:minmax(0,1fr) 44px 84px 44px}
+.signalRack .adjust b{font-size:18px;text-align:center}
+.signalRack .adjust button:hover{background:#25506a}
+.signalRack .adjust span{color:#b7cfda;font-size:14px}
+
+.evidence table{width:100%;border-collapse:collapse;color:#dbeaf4;text-align:left;font:13px var(--mono)}
+.evidence th,.evidence td{border-bottom:1px solid #263f51;padding:7px 2px}
+.evidence tbody th{color:#93e3d4}
+.evidence thead th{color:#89a4b7;font-size:12px;font-weight:500}
+.evidence td:last-child,.evidence th:last-child{text-align:right}
+.evidence .code{margin:10px 0 12px}
+.clueStrip{display:flex;justify-content:space-between;color:#ffbd80;background:#382f283d;padding:9px 8px;gap:6px;flex-wrap:wrap;font:600 13px var(--mono)}
+.evidence .numbers{grid-template-columns:repeat(6,minmax(0,1fr))}
+.trackLine{padding:10px 0;border-block:1px solid var(--line);font-size:13px;color:#a8c4d3;gap:10px;margin:16px 0 8px}
+.trackLine span{flex:none}
+.trackLine strong{color:#e7f6ff;font-weight:500;margin-right:auto}
+.trackLine .btn{flex:none;min-height:34px;padding:6px 12px;font-size:13px}
+#panel.pausePanel .row.end{margin-top:8px}
+#panel.pausePanel .guide{gap:9px 12px;margin:14px 0}
+#panel .btn,#panel .place{white-space:normal;overflow-wrap:anywhere}
+#panel .place span:last-child{flex-shrink:0}
+#panel .journalTool{color:#baf4ff;margin-bottom:10px;background:linear-gradient(90deg,#17394d,#0a1e2c)}
+.journalTrace{padding:12px 13px;margin-bottom:12px;background:#050f19;border:1px solid var(--line);color:#a6c2d1;font-size:13px}
+.traceLoads,.traceAudio{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;align-items:center;margin-bottom:8px}
+.traceLoads span{font:11px var(--mono);color:#779bad;text-align:center}
+.traceLoads b{display:block;border-top:2px solid var(--amber);color:#ffca94;font-size:12px;margin-top:3px;padding-top:3px}
+.traceAudio{height:32px;background:linear-gradient(transparent 49%,#2e5162 49% 52%,transparent 52%);overflow:hidden}
+.traceAudio span{height:28px;color:var(--ice);background:currentColor;opacity:.38;clip-path:polygon(0 49%,26% 49%,32% 32%,38% 100%,46% 0,52% 69%,61% 26%,66% 55%,71% 49%,100% 49%,100% 53%,73% 53%,66% 61%,61% 39%,52% 77%,46% 15%,38% 109%,32% 44%,27% 53%,0 53%);animation:echoMark .6s var(--delay) ease-out forwards}
+@keyframes echoMark{0%{opacity:.3;transform:scaleY(.3)}45%{opacity:1;transform:scaleY(1.18)}100%{opacity:.86;transform:scaleY(1)}}
+.traceTimes,.tracePipe{font:600 13px var(--mono);color:#ffd389;flex-wrap:wrap;margin-bottom:8px}
+.tracePipe b{color:#75efff;margin-inline:10px}
+.tracePipe s{color:#8eabbc}
+#panel[lang=en] .eyebrow{font-size:11px;letter-spacing:.11em}
+#panel[lang=en] h2{letter-spacing:.01em;padding-right:36px}
+#panel[lang=en] .btn{letter-spacing:normal}
+#panel[lang=en] .remotePorts{font:600 clamp(10px,2.8vw,13px)/1.5 var(--mono)}
+@media(max-width:515px){
+  #panel .row.end{gap:6px}
+  #panel .btn{font-size:13px;padding:8px;line-height:1.28}
+  #panel.pausePanel .guide{gap:8px;font-size:11px}
+  #panel .iconBtn{top:13px;right:12px}
+  .puzzlePanel .puzzle,.remotePlate{padding:10px 8px}
+  .remoteWire{gap:5px}
+  .remoteClocks{gap:4px}
+  .remoteClocks b{font-size:13px}
+  .remoteClocks small{font-size:10px;white-space:normal}
+  .powerRack .switches button{padding:8px;gap:3px}
+  .signalRack .adjust{grid-template-columns:minmax(0,1fr) 38px 62px 38px;gap:6px}
+  .signalRack .adjust button{width:38px}
+  .signalRack .adjust span{font-size:12px}
+  .signalRack .adjust b{font-size:15px}
+  .evidence th,.evidence td,.evidence thead th{font-size:11px}
+  .clueStrip{font-size:11px;padding:8px 2px}
+  .waveLabels{gap:9px}
+  .puzzlePanel .remoteBar{font-size:11px}
+}
+@media(max-width:400px){
+  #panel[lang=en].pausePanel .guide{grid-template-columns:auto 1fr;font-size:13px}
+  .remoteWire{grid-template-columns:minmax(0,1fr) min(172px,44vw) minmax(0,1fr)}
+  .trackLine{flex-wrap:wrap}
+  .traceLoads b{font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){.traceAudio span{animation:none;opacity:.9}}
+
+.powerRack .rails{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.powerRack .switches{grid-template-columns:repeat(4,minmax(0,1fr))}
+.powerRack .switches button{padding:8px 9px}
+.powerRack .switches button:nth-child(n+5){border-top:2px solid #5f879c}
+.powerRack .switches button.on:nth-child(n+5){border-top-color:#e39547}
+@media(max-width:515px){
+  .powerRack .rails{gap:10px}
+  .powerRack .loadBar,.powerRack .loadBar b,.powerRack .switches button span:not(.fusePlate){font-size:12px}
+  .powerRack .switches button{padding:7px 4px}
+  .powerRack .switches small{font-size:10px;letter-spacing:0}
+  .powerRack .switches{gap:4px}
+  .evidence .clueStrip{font-size:11px}
+}

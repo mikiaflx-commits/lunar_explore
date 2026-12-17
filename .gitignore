@@ -1,0 +1,13 @@
+node_modules/
+*.zip
+*.tmp
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Earlier standalone previews
+/dist/*.webm
+/dist/月面回声-原声.mp3
+/screenshots/补氧站.jpg

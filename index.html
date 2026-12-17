@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#050910">
+<link rel="icon" href="data:,">
+<title>月面回声 · LUNAR ECHO</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./puzzle.css">
+<link rel="stylesheet" href="./lobby.css">
+</head>
+<body>
+<svg id="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<symbol id="orbit" viewBox="0 0 56 56"><path fill="currentColor" stroke="none" d="M5 38 24 9l9 14-5 3-4-7L13 36Zm19-5 11-16 17 24H14l8-6h19l-6-9-5 7Z"/><path stroke="#ff893d" stroke-width="2.8" d="M11 24C6 28 1 34 3 38c4 7 46-14 49-24 2-6-5-6-12-4"/><circle cx="41" cy="10" r="3.3" fill="#ff893d" stroke="none"/></symbol>
+<symbol id="linkOff" viewBox="0 0 24 24"><path d="m4 3 17 18M8 7c-2 .5-4 1-6 3m3 3c2-2 4-3 7-3m-4 6q3-3 7-1M12 6q6 0 10 4m-6 1 3 2"/><circle cx="12" cy="19" r="1"/></symbol>
+<symbol id="linkOn" viewBox="0 0 24 24"><path d="M2 9Q12 1 22 9M5 12q7-6 14 0M8 15q4-4 8 0"/><circle cx="12" cy="19" r="1"/></symbol>
+<symbol id="audioOn" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="audioOff" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6"/></symbol>
+<symbol id="paused" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3.5" stroke-linecap="butt"/></symbol>
+<symbol id="suit" viewBox="0 0 40 40"><path d="M8 26c-5-8-2-22 12-22s17 14 12 22l-3 5H11Zm-1-4H4V12h3m26 10h3V12h-3M10 31v4h20v-4"/><path d="M10 14q10-4 20 0c2 6 0 11-4 12H14c-4-1-6-6-4-12Zm4 3 4-1"/></symbol>
+<symbol id="car" viewBox="0 0 28 24"><path d="M2 17V9l4-1h4l2-5h7l3 6 4 2v6m-16 0h8m-8-8h12M5 8V3M2 3h6"/><circle cx="6" cy="17" r="3.6"/><circle cx="22" cy="17" r="3.6"/></symbol>
+<symbol id="pin" viewBox="0 0 28 28"><path d="m14 2 12 12-12 12L2 14Z"/><path fill="currentColor" stroke="none" d="m14 9 5 5-5 5-5-5Z"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+<symbol id="hint" viewBox="0 0 24 24"><path d="M9 17c-1-4-4-4-4-9a7 7 0 1 1 14 0c0 5-3 5-4 9Zm0 4h6M12 17v-6l2-2m-4 0 2 2"/></symbol>
+<symbol id="mouse" viewBox="0 0 24 24"><rect x="5" y="1" width="14" height="22" rx="7"/><path d="M12 6v4"/></symbol>
+<symbol id="view" viewBox="0 0 24 24"><path d="M1 12q11-15 22 0Q12 27 1 12Z"/><circle cx="12" cy="12" r="4"/></symbol>
+<symbol id="mapIcon" viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3ZM9 3v15m6-12v15"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="archive" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></symbol>
+</defs></svg>
+<main id="game">
+<canvas id="world" tabindex="0" data-zh-label="月面探索游戏，使用 WASD 移动，鼠标转向，左键交互，按 H 查看求助" data-en-label="Lunar Echo. WASD to move, mouse to look, click to interact, H for help." aria-label="月面探索游戏，使用 WASD 移动，鼠标转向，左键交互，按 H 查看求助"></canvas>
+<div class="shade"></div>
+<div class="hud" id="hud">
+<header class="brand"><svg><use href="#orbit"/></svg><div><span data-zh="月面回声" data-en="LUNAR ECHO">月面回声</span><small data-zh="LUNAR ECHO" data-en="EVA  /  07">LUNAR ECHO</small></div></header>
+<div class="topRight">
+<div id="link"><svg><use href="#linkOff"/></svg><span>地球失联</span></div>
+<button data-act="collection" data-cn-title="遗失物图鉴 (J)" data-en-title="Collection (J)"><svg><use href="#archive"/></svg></button>
+<button data-act="sound" aria-label="切换声音" data-cn-title="切换声音" data-en-title="Toggle sound" title="切换声音"><svg><use href="#audioOn"/></svg></button>
+<button data-act="pause" aria-label="暂停" data-cn-title="暂停游戏 (Esc)" data-en-title="Pause (Esc)" title="暂停游戏 (Esc)"><svg><use href="#paused"/></svg></button>
+</div>
+<div class="nav"><canvas id="compass" width="920" height="132"></canvas></div>
+<button class="mission" data-act="help">
+<div class="missionTop"><i></i><span data-zh="当前任务" data-en="OBJECTIVE">当前任务</span> <span id="stage">01 <b>/ 05</b></span></div>
+<strong id="objective">恢复能源站供电</strong>
+<div class="sub"><svg><use href="#pin"/></svg><span id="subtask">前往能源站</span></div>
+</button>
+<div id="target" class="marker"><div id="tLabel"></div><div class="diamond"><svg><use href="#pin"/></svg></div><div class="stem"></div></div>
+<div id="vehicle" class="marker"><svg><use href="#car"/></svg><span id="vLabel"></span></div>
+<div id="echoMarker" class="marker" hidden></div>
+<div id="toast" aria-live="polite"></div>
+<div id="actionRow"><button id="interact" data-act="interact"></button><div id="speed"></div></div>
+<div id="cycle"><div><b id="cycleName"></b><span id="cycleVal"></span></div><div class="line"><i></i></div></div>
+<button id="reserve" data-act="useTank" hidden><span data-zh="备用 O₂" data-en="Spare O₂">备用 O₂</span>　+50% <kbd>B</kbd></button>
+<div class="status">
+<div class="round"><svg><use href="#suit"/></svg></div>
+<div class="vitals"><span id="o2Time"></span>
+<div class="vitalHead"><span><span data-zh="宇航服" data-en="Suit">宇航服</span></span><small><i></i><span id="suitLabel">正常</span></small></div>
+<div class="vitalOxy"><b>O₂</b><div class="line"><i id="oxygenBar"></i></div><span id="oxygen">100<small>%</small></span></div>
+</div>
+</div>
+<button class="radar" data-act="map" data-cn-title="打开地图 (M)" data-en-title="Map (M)" title="打开地图 (M)" aria-label="区域地图"><canvas id="radar" width="392" height="392"></canvas></button>
+<nav class="commands">
+<span class="movement"><kbd>WASD</kbd><span id="moveMode">移动</span></span>
+<span class="movement"><svg><use href="#mouse"/></svg><span data-zh="鼠标转向 · 左键交互" data-en="Mouse look · Click to use">鼠标转向 · 左键交互</span></span>
+<button data-act="view"><kbd>V</kbd><svg><use href="#view"/></svg><span id="viewMode">第一人称</span></button>
+<button data-act="map"><kbd>M</kbd><svg><use href="#mapIcon"/></svg><span data-zh="地图" data-en="Map">地图</span></button>
+<button data-act="help"><kbd>H</kbd><svg><use href="#hint"/></svg><span data-zh="求助" data-en="Help">求助</span></button>
+</nav>
+<div id="stick"><i></i></div>
+</div>
+<div id="modal" hidden><section role="dialog" aria-modal="true" aria-labelledby="dialogTitle" id="panel"></section></div>
+<section id="film" hidden data-cn-title="序章动画" data-en-title="Prologue" aria-label="序章动画">
+  <div id="filmVeil"></div>
+  <div id="filmInfo"><span id="filmStamp"></span><span id="filmPlace"></span><strong id="filmLink">地月通信</strong></div>
+  <div id="filmTitle"><div><i></i> <span data-zh="静海基地　/　序章" data-en="TRANQUILITY  /  PROLOGUE">静海基地　/　序章</span></div><h1 data-zh="月面回声" data-en="LUNAR ECHO">月面回声</h1><b data-zh="LUNAR ECHO" data-en="THE MISSING SIX">LUNAR ECHO</b></div>
+  <div id="filmCaption" aria-live="polite"><div id="filmSpeaker"></div><div id="filmWords"></div></div>
+  <div id="filmTools"><button id="filmSound"></button><button id="filmSkip"><span data-zh="跳过片头" data-en="Skip">跳过片头</span> <kbd data-zh="空格" data-en="Space">空格</kbd><svg viewBox="0 0 22 22"><path d="m4 5 8 6-8 6ZM16 5v12"/></svg></button></div>
+  <i id="filmProgress"></i>
+</section>
+<section id="lobby" hidden></section>
+<section id="gallery" hidden></section>
+<div id="loading"><svg><use href="#orbit"/></svg><h1 data-zh="月面回声" data-en="LUNAR ECHO">月面回声</h1><div><span data-zh="正在初始化月面环境" data-en="Initializing lunar terrain">正在初始化月面环境</span></div><div class="loadline"></div></div>
+</main>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "lunar-echo",
+  "private": true,
+  "version": "4.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test:logic": "node tests/routes.mjs && node tests/treasures.mjs && node tests/events.mjs && node tests/puzzles.mjs",
+    "test:browser": "node tests/audio.mjs && node tests/voice.mjs && node tests/pointer.mjs && node tests/lobby.mjs && node tests/slots.mjs && node tests/playthrough.mjs",
+    "test": "npm run build && npm run test:logic && npm run test:browser"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.56.1",
+    "esbuild": "^0.25.12"
+  }
+}
