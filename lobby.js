@@ -1,4 +1,4 @@
-import {t,isEN,setLanguage} from './locale.js'
+import {t,isEN,setLanguage,gameVersion} from './locale.js'
 import {stations} from './sites.js'
 import {treasures} from './treasures.js'
 
@@ -36,7 +36,7 @@ export function createLobby(g,bank,audio,launch){
       '<div class="slots">'+slots+'</div>'+entry+'</div>'+
       '<div class="launchCollection"><button class="launchLink" data-lobby="gallery">'+icon('archive')+t('遗失物图鉴','Lost & found')+' <span>'+fmt(found.length)+' / '+fmt(treasures.length)+'</span>'+arrow+'</button>'+
       '<div class="itemStrip">'+treasures.map((item,i)=>itemButton(item,i,found.includes(item.id))).join('')+'</div></div>'+
-      '<footer><span class="branch">EVA–07 <i></i> '+t('林遥','LIN YAO')+'</span><button id="lobbyMusic" data-lobby="music">'+icon(g.muted||!g.music||audio.ctx?.state!=='running'?'audioOff':'audioOn')+'<span>'+audio.trackName()+'</span></button></footer>'
+      '<footer><span class="branch">EVA–07 <i></i> '+t('林遥','LIN YAO')+' · v'+gameVersion+'</span><button id="lobbyMusic" data-lobby="music">'+icon(g.muted||!g.music||audio.ctx?.state!=='running'?'audioOff':'audioOn')+'<span>'+audio.trackName()+'</span></button></footer>'
   }
   function show(){
     g.menu='home';g.slot=null

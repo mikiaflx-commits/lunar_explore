@@ -1,9 +1,9 @@
-name: Publish Lunar Echo 4.1
+name: Publish Lunar Echo 1.1
 
 on:
   push:
     branches: [main]
-    paths: ['.github/releases/v4.1.0.md']
+    paths: ['.github/releases/v1.1.md']
 
 permissions:
   contents: write
@@ -13,9 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     env:
-      TAG: v4.1.0
+      TAG: v1.1
       TZ: UTC
-      ARCHIVE: Lunar-Echo-v4.1.0.zip
+      ARCHIVE: Lunar-Echo-v1.1.zip
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -34,14 +34,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" "$ARCHIVE" --verify-tag \
-              --title "月面回声 · Lunar Echo 4.1.0" --notes-file ".github/releases/$TAG.md"
+            gh release create "$TAG" "$ARCHIVE" --verify-tag --latest \
+              --title "月面回声 · Lunar Echo 1.1" --notes-file ".github/releases/$TAG.md"
           fi
       - name: Verify published release and compare the downloaded ZIP
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$TAG" --json url,tagName,isDraft,isPrerelease,assets
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG"
           gh release download "$TAG" --pattern "$ARCHIVE" --dir "$RUNNER_TEMP/check"
           cmp "$ARCHIVE" "$RUNNER_TEMP/check/$ARCHIVE"
           sha256sum "$RUNNER_TEMP/check/$ARCHIVE"

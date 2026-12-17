@@ -2,6 +2,7 @@ import {chromium} from 'playwright'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import assert from 'node:assert/strict'
+import {gameVersion} from '../locale.js'
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',args:['--enable-unsafe-swiftshader','--disable-dev-shm-usage']})
 try{
 const page=await browser.newPage({viewport:{width:1360,height:810}})
@@ -15,9 +16,15 @@ const shot=async name=>{
   await page.screenshot({path:'/tmp/'+name+'.png'})
 }
 const click=sel=>page.locator(sel).first().click()
+const checkVersion=async()=>{
+  assert.ok((await page.title()).endsWith(' v'+gameVersion))
+  assert.ok((await page.locator('#lobby .branch').innerText()).endsWith('v'+gameVersion))
+}
 await page.locator('#loading').waitFor({state:'hidden'})
+await checkVersion()
 await shot('launcher')
 await click('[data-lang="en"]')
+await checkVersion()
 await click('[data-slot="2"]')
 await shot('english-menu')
 await click('#lobby [data-item="4"]')

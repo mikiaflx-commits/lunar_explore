@@ -1,6 +1,6 @@
-# 月面回声 · LUNAR ECHO 4.1
+# 月面回声 · LUNAR ECHO 1.1
 
-[下载完整游戏](https://github.com/mikiaflx-commits/lunar_explore/releases/download/v4.1.0/Lunar-Echo-v4.1.0.zip)　·　[版本说明](https://github.com/mikiaflx-commits/lunar_explore/releases/tag/v4.1.0)　·　[English guide](QUICKSTART-EN.md)
+[下载完整游戏](https://github.com/mikiaflx-commits/lunar_explore/releases/download/v1.1/Lunar-Echo-v1.1.zip)　·　[版本说明](https://github.com/mikiaflx-commits/lunar_explore/releases/tag/v1.1)　·　[English guide](QUICKSTART-EN.md)
 
 ![月面回声启动界面，静海基地和宇航员林遥](screenshots/启动界面.png)
 
@@ -10,7 +10,7 @@
 
 ## 开始游戏
 
-1. 从 [Releases](https://github.com/mikiaflx-commits/lunar_explore/releases) 下载 **Lunar-Echo-v4.1.0.zip**，解压到本地。
+1. 从 [Releases](https://github.com/mikiaflx-commits/lunar_explore/releases) 下载 **Lunar-Echo-v1.1.zip**，解压到本地。
 2. 进入 `月面回声/dist`，用 Chrome 或 Edge 打开 [月面回声.html](dist/月面回声.html)。无需安装 Node.js 或启动服务器。
 3. 选择界面语言和一个存档槽，点击「开始调查」。按 **V** 切换视角，**M** 查看地图，**H** 主动求助。
 
@@ -20,7 +20,7 @@
 | **舱内调查** | **天线校准** |
 | ![中继站环廊](screenshots/中继站环廊.png) | ![天线对准地球](screenshots/对准地球.png) |
 
-## 4.1 更新
+## 1.1 更新
 
 - 探索时移除了屏幕中央的准星。直接移动鼠标就能环顾，按 Tab 可释放并显示光标。天线校准仍保留瞄准标记。
 - 前四站解谜成功后自动保存，直接回到场景，不再弹出过关窗口。需要离站引导时按 H 或 M。
@@ -32,7 +32,7 @@
 2. 右上角可切换中文或 English，语言偏好与存档分开保存。点选 01、02、03 中的一个存档，再点「开始调查」或「继续调查」。右下角的扬声器可试听配乐。
 3. 新游戏播放 25 秒实时序章，配有英语语音和所选语言的字幕。可按空格、Esc 或点「跳过片头」，暂停菜单也可回看。片头、校准、图鉴、谜题及其他菜单内暂停耗氧。
 4. 活动期间每 15 秒，以及拾取、解题、离开页面或返回主菜单时自动保存。按 Esc 可手动保存，也可回到启动界面换档或换语言。再次打开游戏会显示上次选中的槽，点「继续调查」读取。角色和车辆位置、第一或第三人称、氧量、气闸状态、设施进度、谜题盘面、日志和宝物都分别保存。读档后车辆停稳，引导路线需重新开启。
-5. 4.1 沿用原有三个存档。旧档若停在冰井站调压过程中，读档时会回到原来一侧的检修通道口。重新开始会要求确认，只重置当前槽。
+5. 1.1 沿用原有三个存档。旧档若停在冰井站调压过程中，读档时会回到原来一侧的检修通道口。重新开始会要求确认，只重置当前槽。
 
 存档使用浏览器本地存储。请用同一浏览器、同一用户配置打开相同路径的 HTML。移动文件、更换浏览器、使用隐私窗口或清除网站数据都可能导致原存档不可用。若浏览器禁止写入，主菜单会提示记录仅在本次运行中有效。
 

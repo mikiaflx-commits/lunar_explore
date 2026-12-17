@@ -1,6 +1,6 @@
-# Lunar Echo 4.1 · The Missing Six
+# Lunar Echo 1.1 · The Missing Six
 
-[Download the complete game](https://github.com/mikiaflx-commits/lunar_explore/releases/download/v4.1.0/Lunar-Echo-v4.1.0.zip) · [中文说明](README.md)
+[Download the complete game](https://github.com/mikiaflx-commits/lunar_explore/releases/download/v1.1/Lunar-Echo-v1.1.zip) · [中文说明](README.md)
 
 Extract the ZIP and open `月面回声/dist/月面回声.html` in Chrome or Edge. The game runs offline without a server or an installer.
 
