@@ -41,7 +41,7 @@ function guidance(g,st,info){
   if(g.cycling)return '<b>'+lockMessage(g.cycling,player)+'</b>　'+lockHelp
   if(g.indoor?.type==='ice'&&g.indoor!==st)return t('主气闸损坏。按 M 选择检修通道，抵达后按 E 绕过塌方，或沿青色箭头返回车内补氧。','The main airlock is jammed. Select Service passage on the map, then press E or follow the cyan arrows into the yard. Refill at the rover.')
   if(!st)return t('地月通信已恢复。收集五份日志，解锁来自家的私人电文。','Earth is back online. Read all five journals to unlock a private message from home.')
-  if(g.indoor===st&&!st.maintenance)return t('在舱内地图选「屏蔽门终端」，抵达后按 E 进入维修模式。白灯亮起后，从屏蔽门侧面绕到主控台。','Select Bulkhead terminal on the deck map and press E there. Enter maintenance mode, then take the side passage to the main console under white lights.')
+  if(g.indoor===st&&!st.maintenance)return t('在地图上选择「走廊终端」，抵达后按 E 进入维修模式。玻璃窗密封固定，请从侧门进入。设备修好后屏蔽门自动升起。','Choose Corridor console on the deck map. Press E there to enter maintenance mode. The window is sealed. Use the side door until repairs raise the bulkhead.')
   if(g.indoor===st&&g.stage===1&&!g.aimReady)return t('在主控终端连接天线。调节方位角和仰角，把准星对准地球中心，再同步波形。','Connect to the dish at the main terminal. Center the reticle on Earth with azimuth and elevation, then match the carrier.')
   if(g.indoor===st)return t('按 M 选择主控终端，抵达后按 E。','Press M and select the main terminal. Press E on arrival. ')+info.hint
   if(g.indoor)return t('从'+g.indoor.name+'南侧气闸离开。','Leave '+g.indoor.name+' through the south airlock. ')+lockHelp

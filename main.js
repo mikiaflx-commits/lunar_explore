@@ -7,7 +7,7 @@ import {openingFilm} from './intro.js'
 import {lockMessage} from './airlock.js'
 import {callRover,travelGoal,atGate} from './drive.js'
 import {exitDamage,oxygenRate,stepSuit,onSupply,roomGoal,syncStations,validLamp} from './systems.js'
-import {deckMap,deckFor,safeDeckPosition,canUse} from './deck.js'
+import {deckMap,deckFor,safeDeckPosition,canUse,lifting} from './deck.js'
 import {presets} from './lighting.js'
 import {createAntenna} from './antenna.js'
 import {startScene,player as p,rover as r,stations,range,heading,clamp,delta,resetPitch} from './world.js'
@@ -32,10 +32,11 @@ Object.defineProperty(g,'track',{get:()=>audio.trackName()})
 function toast(text,seconds=3){
   $('toast').textContent=text;toastEnd=time+seconds
 }
-function updateStations(){
+function updateStations(animateRepair=false){
   syncStations(g,stations)
   scene.parkDish(g.aimReady||g.stage>=2)
   stations.forEach((s,i)=>{
+    if(!animateRepair)s.shield?.userData.update(s.maintenance,0,false,s.repaired,true)
     s.obj.userData.setPowered(i<g.stage)
     s.obj.userData.setDoors(0,0)
     s.obj.userData.setPressure(g.indoor===s&&s.type!=='ice'?1:0)
@@ -59,7 +60,7 @@ function save(){
 function solved(){
   // Old guidance messages must not reappear when the console closes.
   toast('',0)
-  g.stage++;save();updateStations()
+  g.stage++;save();updateStations(true);sound('lift')
   if(g.stage<stations.length){sound('solved');return}
   sound('victory')
   radio.play('end',{id:'saved',gap:.46},{id:'reply',gap:.65,after:'seventh'},{id:'last',gap:4.45})
@@ -241,13 +242,13 @@ function action(a){
   if(a==='maintenance'||a.startsWith('lamp')){
     const s=g.indoor
     if(g.menu!=='lights'||!s)return
-    const atDoor=canUse(s,p,'lights')
+    const atPanel=canUse(s,p,'lights')
     if(a==='maintenance'){
-      if(!atDoor||s.maintenance)return
+      if(!atPanel||s.maintenance)return
       g.maintenance.push(s.id)
       sound('door')
     }else{
-      if(!s.repaired||!atDoor&&!canUse(s,p,'terminal'))return
+      if(!s.repaired||!atPanel&&!canUse(s,p,'terminal'))return
       const mode=a==='lampCustom'?$('lampColor').value:Number(a.slice(4))
       if(!validLamp(mode))return
       g.lamps[s.id]=mode
@@ -535,9 +536,10 @@ function hud(){
   setText('objective',s?s.mission:t('地月通信已恢复','Link to Earth restored'))
   const gate=g.drive&&atGate(p.x,p.z)
   const failed=inside?.type==='ice'
-  setText('subtask',g.cycling?lockMessage(g.cycling,p):gate?t('门区内请继续行驶','Drive clear of the gate'):!s?t('任务完成 · 自由探索','Free exploration'):
+  setText('subtask',g.cycling?lockMessage(g.cycling,p):gate?t('门区内请继续行驶','Drive clear of the gate'):
+    lifting(inside)?t('屏蔽门上升中','Bulkhead rising'):!s?t('任务完成 · 自由探索','Free exploration'):
     inPassage?t('检修通道 · 失压','Passage · Vacuum'):
-    inside===s&&!s.maintenance?t('屏蔽门 · 进入维修模式','Bulkhead · Maintenance'):
+    inside===s&&!s.maintenance?t('走廊终端 · 进入维修模式','Corridor console · Maintenance'):
     inside===s?failed?t('0 kPa · M 查找应急氧','0 kPa · M for bottles'):t('前往主控台 · M 舱内地图','Console · M for deck map'):
     failed?t('沿东侧检修通道撤离','Exit via service passage'):
     inside?t('通过气闸离开','Exit via airlock · ')+inside.name:goal.car?t('前往月球车 · R 召回','Find rover · R to recall'):goal.gate?t('驾车穿过','Drive through ')+goal.name:
@@ -600,6 +602,8 @@ function frame(t){
     if(initial){$('loading').hidden=true;initial=false}
     paused=false
   }
+  // The final repair opens the shield even with the ending log on screen.
+  if(!document.hidden&&lifting(g.indoor)&&(g.menu==='end'||g.menu==='message'))scene.render(dt,time,g)
   if(!paused)audio.update(dt,{moving:!!g.speed,driving:g.drive,speed:g.speed,indoors:!!g.indoor,oxygen:g.oxygen,paused:!!g.menu})
   if(g.menu)paused=true
   requestAnimationFrame(frame)

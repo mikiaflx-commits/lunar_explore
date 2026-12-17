@@ -78,7 +78,7 @@ export function movement(g,sound,toast,onDismount){
         if(!s.maintenance)return null
         return {label:t('操作','Use ')+s.name+t('终端',' console'),terminal:s}
       }
-      if(target==='lights')return {label:s.repaired?t('照明控制','Lighting'):t('屏蔽门终端','Bulkhead terminal'),device:'lights'}
+      if(target==='lights')return {label:deckFor(s).lights.label,device:'lights'}
       if(target==='out')return {label:t('开启内门 · 离开','Open inner door · Exit ')+s.name,do:()=>lock.start(s,false)}
       if(target)return {label:deckFor(s)[target].label,device:target}
     }else{
@@ -105,6 +105,11 @@ export function movement(g,sound,toast,onDismount){
     if(dist>.001){
       const h=heading(p,b),q=Math.min(1,speed*dt/dist)
       const x=p.x+(b.x-p.x)*q,z=p.z+(b.z-p.z)*q
+      // Plan against the eventual opening, but never walk through a moving panel.
+      if(g.indoor&&!arrival.entering&&!arrival.exiting&&!insideDeck(x-g.indoor.x,z-g.indoor.z,false,g.indoor)){
+        g.speed=0
+        return
+      }
       if(g.drive){
         if(!driveable(x,z)||atGate(x,z)){stop();toast(t('安全制动，请手动驶离障碍。','Safety brake. Steer clear of the obstacle.'));return}
         r.x=x;r.z=z;r.yaw=h

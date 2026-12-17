@@ -2,7 +2,7 @@ import {makeTreasures} from './treasures.js'
 import {lockSpace} from './airlock.js'
 import {powerGrid} from './grid.js'
 import {insideDeck} from './deck.js'
-import {makeShield,bulkheads,panelAt,shieldMargin} from './bulkheads.js'
+import {makeShield,bulkheads,shieldMargin,raisedClearance} from './bulkheads.js'
 import {makeInterior} from './interior.js'
 import {makeFacilities} from './facilities.js'
 import {makePanel,cabinLighting,lightColor,shadowPatch} from './lighting.js'
@@ -79,12 +79,10 @@ export function startScene(canvas){
     st.inside=new T.Group()
     const layout=plans[st.type]
     st.machines=makeFacilities(st.type,layout?.devices)
-    st.panel=makePanel()
-    const [x,z,angle]=panelAt(st.type)
-    st.panel.position.set(x,1.62,z);st.panel.rotation.y=angle
+    st.panel=makePanel(st.type)
     st.shell=layout?makeLayout(st.type):makeInterior(st.type)
     st.shield=makeShield(st.type,st.shell.userData.atlas)
-    st.shield.userData.update(st.maintenance!==false,0)
+    st.shield.userData.update(st.maintenance!==false,0,false,st.repaired,true)
     st.inside.add(st.shell,st.shield,st.machines,st.panel)
     // With the broken hull, the sun stays active even indoors. Keep
     // directional light off surfaces behind the roof and outer shell.
@@ -152,11 +150,11 @@ export function startScene(canvas){
       // A returning player may already be on the sill. Never sweep the
       // moving plate through the suit when loading a save or auto-walking.
       const onSill=Math.abs(z-local.z-bulkheads[local.type].z)<shieldMargin
-      local.shield.userData.update(local.maintenance!==false,dt,onSill)
+      local.shield.userData.update(local.maintenance!==false,dt,onSill,local.repaired)
     }
     if(software&&dt>0){
       // Maintain crisp stationary frames, and trim fill cost only during motion.
-      const signature=[x,z,yaw,pitch,body,dy,drive,first,state.stage,local?.lightMode,local?.shield.userData.progress,state.taken.join(),state.found.join(),state.cans,cycling?.t,stations[2].gate,stations[3].gate,rover.x,rover.z,rover.yaw].join('/')
+      const signature=[x,z,yaw,pitch,body,dy,drive,first,state.stage,local?.lightMode,local?.shield.userData.progress,local?.shield.userData.lift,state.taken.join(),state.found.join(),state.cans,cycling?.t,stations[2].gate,stations[3].gate,rover.x,rover.z,rover.yaw].join('/')
       if(lastSignature&&lastSignature!==signature)lastMoved=t
       lastSignature=signature
       const moving=t-lastMoved<.32
@@ -200,7 +198,8 @@ export function startScene(canvas){
       for(let j=1;j<=24;j++){
         const q=j/24, a=eye.x+dx*q,b=eye.z+dz*q
         const nearShield=station&&Math.abs(b-station.z-bulkheads[station.type].z)<.61
-        const blocked=nearShield&&(eye.y+dy*q>2.82||station.shield.userData.progress<1) ? true :
+        const overhead=nearShield&&station.shield.userData.lift===1?raisedClearance-.15:2.82
+        const blocked=nearShield&&(eye.y+dy*q>overhead||station.shield.userData.progress<1) ? true :
           cycling ? !lockSpace(cycling,a,b,true)||eye.y+dy*q>2.85 :
           openHull&&inBreach(a,b,true) ? eye.y+dy*q>3.12 :
           openHull&&b-iceSite.z>=breach.lip ? !outside(a,b,.22)||!wallsClear(a,b,.18,drive) :

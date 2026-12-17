@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {surfaceFinish} from './lighting.js';
+import {panelAt} from './corridor.js';
 
 const PI=Math.PI, both=[-1,1];
 const black=0x0c111a, seal=0x171e28, rail=0x343e4f, alloy=0x748292, pale=0xb8bdc0, white=0xe1e3db;
@@ -318,6 +319,7 @@ export function makeInterior(type='power') {
   root.name='Pressurized habitat / '+type;
   const {box,lamp,panel,local,bar,tube,shade,hose,finish}=kit(root,atlas(type));
   const accent=info[type][3];
+  const [panelX,panelZ]=panelAt('power');
   const deck=rot(-PI/2), overhead=rot(PI/2), back=rot(0,PI);
   for(const [x,z,a,w] of [[0,-20.5,0,6.2],[8.28,-16,-PI/2,5.5],[-8.3,-16,PI/2,5.5]]){
     local(x,0,z,rot(0,a),()=>{
@@ -379,20 +381,31 @@ export function makeInterior(type='power') {
   }
 
   // Oriented service bays. Local +Z always points toward the walking area.
-  function bay(width,height,mode){
+  function bay(width,height,mode,mounted){
     const w=width-.2, h=height-1.65;
     box(0,h/2+.58,0,w,h,.085,rail);
     for(const s of both){
       box(s*(w/2-.047),h/2+.58,.085,.083,h,.14,alloy);
       box(s*(w/2-.14),h/2+.58,.073,.038,h-.15,.12,black);
     }
-    box(0,.775,.1,w-.22,.42,.15,seal);
-    panel('vent',0,.775,.18,w-.33,.34);
-    box(0,1.053,.1,w-.21,.109,.17,black);
-    lamp(0,1.069,.193,w-.34,.036,.025,amber);
-    panel('halo',0,1.062,.212,w*1.1,.69,still,amber);
+    if(!mounted){
+      box(0,.775,.1,w-.22,.42,.15,seal);
+      panel('vent',0,.775,.18,w-.33,.34);
+      box(0,1.053,.1,w-.21,.109,.17,black);
+      lamp(0,1.069,.193,w-.34,.036,.025,amber);
+      panel('halo',0,1.062,.212,w*1.1,.69,still,amber);
+    }
     const hh=h-1.02,cy=1.13+hh/2;
-    if(mode===0){
+    if(mounted){
+      // The switch rail bolts directly to this flat bay. No redundant
+      // telemetry screen, louvers or cable risers behind the moving parts.
+      for(const s of both){
+        box(s*.714,1.8,.077,.039,2.26,.068,alloy);
+        for(const y of [1.003,2.503])lamp(s*.715,y,.114,.026,.371,.021,amber);
+      }
+      box(0,3.04,.08,1.46,.275,.062,seal);
+      panel('vent',0,3.04,.116,1.31,.21);
+    }else if(mode===0){
       panel('quilt',0,cy,.06,w-.34,hh);
       for(const s of both){
         box(s*.4,cy,.1,.049,hh,.061,rail);
@@ -452,7 +465,8 @@ export function makeInterior(type='power') {
       for(const s of both){
         const reserved=hall&&j>0&&j<4;
         if(!reserved)local(s*(wide-.017),0,z,rot(0,-s*PI/2),()=>{
-          bay(2.46,high,(j+(s===1?0:1))%3);
+          const mounted=!hall&&s*panelX>0&&Math.abs(panelZ-z)<1.15;
+          bay(2.46,high,(j+(s===1?0:1))%3,mounted);
           for(let k=0;k<3;k++){
             const h=high-.963-k*.064;
             hose([[-1.181,h,.15],[-.904,h-.097,.207],[.053,h-.18-.067*k,.267],[.964,h-.089,.211],[1.18,h,.15]],.031,[black,alloy,0xc67635][k]);

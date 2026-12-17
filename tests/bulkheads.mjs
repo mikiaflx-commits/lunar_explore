@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {stations} from '../sites.js'
-import {makeShield,shieldMargin,suitMargin} from '../bulkheads.js'
-import {bulkheads,canReach,canUse,deckFor,deckRoute,insideDeck,isBeyond,safeDeckPosition} from '../deck.js'
+import {panelAt} from '../corridor.js'
+import {makeShield,shieldMargin,suitMargin,raisedClearance} from '../bulkheads.js'
+import {bulkheads,canReach,canUse,lifting,deckFor,deckRoute,insideDeck,isBeyond,safeDeckPosition} from '../deck.js'
 import {makeLayout,plans} from '../floorplans.js'
 import {cabinLighting,lightColor,lampColors} from '../lighting.js'
 
@@ -17,16 +18,35 @@ for(const site of stations){
   assert.ok(!isBeyond(s,repaired)&&inside(repaired))
   const section=makeLayout(s.type),shield=makeShield(s.type,null)
   section.add(shield)
+  s.shield=shield
+  const [px,pz,yaw]=panelAt(s.type)
+  assert.deepEqual([deck.lights.x,deck.lights.z,deck.lights.at[2]],[px,pz,-yaw])
+  assert.ok(pz-gate.z>shieldMargin,'Control is in the entry corridor')
+  assert.ok(!canUse(s,global(px-Math.sin(yaw)*.2,pz-Math.cos(yaw)*.2),'lights'))
   const ray=new T.Raycaster(undefined,new T.Vector3(0,0,-1),0,2.06)
-  function clear(x,y){
+  function hits(x,y){
     ray.ray.origin.set(x,y,gate.z+1.03)
-    return ray.intersectObject(section,true).length===0
+    // Ceiling strip halos are additive billboards with no physical surface.
+    return ray.intersectObject(section,true).filter(hit=>hit.object.material.blending!==T.AdditiveBlending)
+  }
+  const clear=(x,y)=>hits(x,y).length===0
+  const view=()=>{
+    const panes=hits(gate.windowX,1.7)
+    assert.ok(panes.length>0&&panes.every(hit=>hit.object.userData.glass&&hit.object.material.transparent&&hit.object.material.opacity<.5),'Only glass at eye level')
+    assert.ok(!insideDeck(gate.windowX,gate.z,false,s)&&!insideDeck(gate.windowX,gate.z,true,s))
   }
   const straight=s.type==='ice'?6.4:0
   for(const open of [false,true]){
     s.maintenance=open
+    if(open){
+      shield.userData.update(true,.24)
+      section.updateMatrixWorld(true)
+      assert.ok(!insideDeck(gate.x,gate.z,false,s),'Cannot step through moving side hatch')
+      view()
+    }
     shield.userData.update(open,1)
     section.updateMatrixWorld(true)
+    view()
     for(const cam of [false,true]){
       assert.ok(!insideDeck(straight,gate.z,cam,s))
       assert.equal(insideDeck(gate.x,gate.z,cam,s),open)
@@ -50,10 +70,38 @@ for(const site of stations){
       }
       assert.ok(deckRoute(destination,s,'out').points.length)
     }
-    assert.ok(!canUse(s,global(gate.panel,gate.z-shieldMargin),'lights'),'No access from behind')
+    assert.ok(!canUse(s,global(px,gate.z-shieldMargin),'lights'),'No access from behind')
     const safe=safeDeckPosition(s,global(straight,gate.z))
     assert.ok(inside(safe))
   }
+  const through=()=>deckRoute(global(straight,gate.z-1.5),s,'out').points
+  assert.ok(through().length>1,'Maintenance requires a detour')
+  s.repaired=true
+  shield.userData.update(true,.75,false,true)
+  section.updateMatrixWorld(true)
+  assert.ok(lifting(s)&&shield.userData.lift===.5)
+  assert.ok(clear(gate.windowX,.72)&&!clear(gate.windowX,2.46),'Shield is halfway into the overhead pocket')
+  assert.ok(!insideDeck(gate.windowX,gate.z,false,s),'No crossing before the lift is complete')
+  shield.userData.update(true,.75,false,true)
+  section.updateMatrixWorld(true)
+  assert.ok(!lifting(s)&&shield.userData.lift===1)
+  for(const x of [gate.windowX,straight,gate.x]){
+    for(const camera of [false,true])assert.ok(insideDeck(x,gate.z,camera,s))
+    for(const y of [.22,1.69,2.4,raisedClearance-.17])assert.ok(clear(x,y),s.type+' at '+x+','+y)
+  }
+  assert.equal(through().length,1,'The exit is a straight walk after repair')
+  const crossing=global(straight,gate.z)
+  assert.deepEqual(safeDeckPosition(s,crossing),crossing)
+  // A cached interior must restore either state without replaying a lift.
+  s.repaired=s.maintenance=false
+  shield.userData.update(false,0,false,false,true)
+  section.updateMatrixWorld(true)
+  view()
+  assert.equal(shield.userData.progress,0)
+  s.repaired=s.maintenance=true
+  shield.userData.update(true,0,false,true,true)
+  assert.equal(shield.userData.lift,1)
+  assert.ok(insideDeck(straight,gate.z,false,s))
   for(const mode of [2,1,0,3,4,5,6,'#bb74ac']){
     illuminate(s,mode,plans[s.type]?.lamps)
     for(const light of scene.children.filter(n=>n.visible)){
@@ -62,5 +110,5 @@ for(const site of stations){
     }
     section.userData.setLightColor(mode?lightColor(mode):null)
   }
-  console.log(s.type,'shield, side passage, navigation, save placement and lighting passed.')
+  console.log(s.type,'sealed window, corridor console, side door, lift, restored routes and lighting passed.')
 }

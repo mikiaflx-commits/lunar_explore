@@ -145,7 +145,7 @@ const enter=async(i)=>{
   assert.ok(await page.locator('[data-act="walk-terminal"]').isDisabled())
   await screen(i?'plan'+i:'deckplan')
   await click('walk-lights');await arrive(15)
-  await check('interact','屏蔽门')
+  await check('interact','走廊终端')
   if(!i)await screen('redlights')
   await press('e');await check('panel','进入维修模式')
   assert.equal(await page.locator('.bulkIcon').evaluate(el=>el.classList.contains('left')),i===1)
@@ -229,6 +229,7 @@ const leave=async(i)=>{
   await go(.04)
   assert.ok(await page.locator('#modal').isHidden())
   await check('stage','0'+(i+2))
+  await check('subtask','屏蔽门上升中')
   assert.doesNotMatch(await text('toast'),/下一站|引导至出口|恢复供电|回到车上|驾车穿过/)
   if(i===0){
     await press('e');await check('dialogTitle','照明控制')
@@ -244,6 +245,7 @@ const leave=async(i)=>{
   if(i%2===0)await guide(20)
   else await walk('out')
 
+  await press('m');await check('panel','照明控制');await press('m')
   await passLock(false,i)
 }
 const board=async()=>{

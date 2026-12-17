@@ -23,6 +23,7 @@ jobs:
           fetch-depth: 0
       - name: Package the tested offline build and source
         run: |
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
           test -s dist/月面回声.html
           test -s voices/data.js
           test -s README.md
@@ -33,7 +34,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Keep the published URL and a verified fallback during an in-place update.
+            previous="$RUNNER_TEMP/previous"
+            gh release download "$TAG" --pattern "$ARCHIVE" --dir "$previous"
+            unzip -tq "$previous/$ARCHIVE"
+            if ! cmp -s "$ARCHIVE" "$previous/$ARCHIVE"; then
+              if ! gh release upload "$TAG" "$ARCHIVE" --clobber; then
+                gh release upload "$TAG" "$previous/$ARCHIVE" --clobber
+                exit 1
+              fi
+            fi
+            gh release edit "$TAG" --notes-file ".github/releases/$TAG.md"
+          else
             gh release create "$TAG" "$ARCHIVE" --verify-tag --latest \
               --title "月面回声 · Lunar Echo 1.2" --notes-file ".github/releases/$TAG.md"
           fi

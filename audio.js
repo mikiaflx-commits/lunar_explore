@@ -413,6 +413,13 @@ export class AudioSystem {
         for (const [i,n] of [62,69,76,77].entries()) ping(i*.112,midi(n),i===3?1.43:.58)
         this._tone(0,146.83,1.26,.061,{attack:.107})
         break
+      case 'lift':
+        this._tone(0,92,.19,.069,{to:47})
+        this._hiss(.04,395,1.4,.055,{attack:.16,hold:.8,to:162})
+        this._tone(.08,64,1.34,.04,{type:'triangle',attack:.17,hold:.84,to:115})
+        this._hiss(1.39,516,.24,.092,{to:130})
+        this._tone(1.44,108,.25,.085,{to:41})
+        break
       case 'door':
         this._hiss(0,387,.17,.172,{to:118})
         this._tone(0,98,.216,.097,{to:42})

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {panelAt} from './bulkheads.js';
+import {panelAt} from './corridor.js';
 
 const PI=Math.PI, L=PI/2, R=-L;
 // Traversable rectangles are already inset for an EVA suit. Machine positions
@@ -157,6 +157,10 @@ export function makeLayout(type){
     const len=Math.hypot(x1-x0,z1-z0);
     if(len<.01)return;
     const x=(x0+x1)/2,z=(z0+z1)/2,yaw=-Math.atan2(z1-z0,x1-x0);
+    const [px,pz,facing]=devices.lights;
+    const along=(px-x)*Math.cos(yaw)-(pz-z)*Math.sin(yaw);
+    const depth=(px-x)*Math.sin(yaw)+(pz-z)*Math.cos(yaw);
+    const mounted=Math.cos(facing-yaw)>.999&&Math.abs(along)<len*.5&&Math.abs(depth-.36)<.01;
     roll(x,z,yaw,()=>{
       shade(0,.798,len,1.596);
       box(0,2.64,-.064,len+.054,5.33,.13,black);
@@ -164,6 +168,40 @@ export function makeLayout(type){
       box(0,4.84,.205,len,.835,.59,gun,rotation(-PI/4));
       box(0,4.53,.483,len,.17,.125,metal);
       lamp(0,4.485,.558,len,.042,.024,light);
+      if(mounted){
+        // Reserve the centre of the liner for the side-mounted controls.
+        // The air return, terminal and flanking service doors are separate.
+        box(0,2.134,.028,len-.016,4.211,.056,metal);
+        box(along,1.758,.045,1.378,2.261,.026,gun);
+        for(const sign of pairs){
+          if(len<1.7)continue;
+          const a=along+sign*.712;
+          box(a,1.771,.08,.044,2.269,.052,steel);
+          for(const v of [1.026,2.50])lamp(a,v,.11,.026,.351,.013,light);
+          const end=(len/2-.108)*sign,span=Math.abs(end-a);
+          if(span>.41){
+            const n=Math.ceil(span/1.63);
+            for(let i=0;i<n;i++){
+              const u=a+(end-a)*(i+.5)/n;
+              box(u,1.894,.095,span/n-.03,2.375,.06,black);
+              panel('hatch',u,1.894,.129,span/n-.058,2.338,undefined,paint);
+            }
+          }
+        }
+        for(let i=0;i<parts;i++){
+          const u=-len/2+(i+.5)*w;
+          box(u,.333,.166,w-.054,.538,.236,gun);
+          panel('vent',u,.344,.289,w-.169,.371);
+          lamp(u,.579,.287,w-.182,.029,.012,light);
+          panel('panel',u,3.708,.064,w-.091,1.026,undefined,paint);
+          for(const sign of pairs){
+            const v=3.061+sign*.044;
+            tube([u-w/2,v,.135],[u+w/2,v,.135],.033,sign>0?trim:gun);
+            box(u+sign*w*.31,3.064,.138,.084,.242,.169,steel);
+          }
+        }
+        return;
+      }
       for(let j=0;j<parts;j++){
         const u=-len/2+(j+.5)*w;
         const gx=x+u*Math.cos(yaw),gz=z-u*Math.sin(yaw);

@@ -15,7 +15,7 @@ The crew, Earth Control and family members speak in 22 English recordings. Lin h
 - Move with WASD, hold Shift to run and press Space to jump. V switches between first and third person. Exploration has no crosshair. Move the mouse to look around without holding a button. Click an empty part of the scene to turn continuously. Press Tab to release and show the cursor.
 - Click or press E near a console, hatch, find or rover. In an airlock, open the first door, walk into the chamber, click again to cycle the pressure and walk through the other door.
 - Press R outside to recall the rover. Drive with WASD and brake with Space. The Ice Well and Time Lab have dust walls. Only a rover can pass the south gates. Assisted driving stops short of each gate. Hold W through it, then brake beyond the gate before dismounting.
-- At each station, use the bulkhead terminal under the red lights. Choose **Enter maintenance mode** to open the side passage and turn on the white work lights. After repair, normal lighting returns. Either terminal can then set a custom color or select one of seven presets for that station.
+- Under the red lights, find the **Corridor console** on the wall before the bulkhead. Choose **Enter maintenance mode** to switch on the white work lights. The observation window is sealed. Use the side door until the repair is complete. The whole bulkhead then rises and normal lighting returns. Either terminal can then set a custom color or select one of seven presets for that station.
 - At the Ice Well, the quake ruptured the east service passage and disabled the electrolyzer and airlock drives. The airlock stays shut even after the heater is repaired. Use the entrance on the right. Follow amber arrows around the fallen beams on the way in and cyan arrows on the way out. Press E at either end for assistance. No pressure cycle is possible.
 - Press M for a map or indoor directions. H offers navigation, puzzle help, solutions and emergency rescue. T opens antenna practice. Use A/D to slew the dish and W/S to adjust elevation. Confirm with Enter when the reticle covers Earth.
 - Visit Power, Relay, Ice Well, Time Lab and Control, in that order. Each crew journal also offers a separate investigation. Recover all five journals and reestablish contact to unlock a private message.
@@ -31,7 +31,7 @@ Balance the two 12 kW rails separately before checking total pump flow. At Relay
 
 ## Saves
 
-Existing slots carry over with full health. Each slot keeps its own maintenance status, custom lighting, oxygen and health. Loading a save made mid-cycle at the old Ice Well airlock places you at the service passage on the side you came from.
+Existing 1.2 saves keep their health and repairs. A repaired station loads with its bulkhead already raised. Older saves without health data start at full health. Each slot keeps its own maintenance status, custom lighting, oxygen and health. Loading a save made mid-cycle at the old Ice Well airlock places you at the service passage on the side you came from.
 
 Active play autosaves every 15 seconds and on discoveries. Saves use local browser storage. Use the same browser profile and file location. Private browsing, moving the HTML or clearing site data may make saves unavailable. Starting over clears only the selected slot after confirmation.
 

@@ -1,4 +1,5 @@
 import {t,isEN} from './locale.js'
+import {panelAt} from './corridor.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
@@ -97,23 +98,65 @@ export const lampColors=['#90dbfa','#f8fbff','#ff432d','#55caff','#ffaf48','#54f
 export const presets=['标准照明','检修白光','应急红光','冰蓝','琥珀','薄荷绿','星云紫']
 presets.forEach((zh,i)=>Object.defineProperty(presets,i,{get:()=>t(zh,['Standard','Inspection','Emergency','Ice blue','Amber','Mint','Violet'][i])}))
 export const lightColor=mode=>lampColors[mode]||(/^#[0-9a-f]{6}$/i.test(mode)?mode:lampColors[0])
-export function makePanel(){
+export function makePanel(type){
   const g=new T.Group()
-  g.position.set(2.36,1.62,-6.05)
-  g.rotation.y=-Math.PI/2
+  const [x,z,yaw]=panelAt(type)
+  g.position.set(x,1.62,z)
+  g.rotation.y=yaw
   // The physical rocker cage and fasteners share a single painted mesh.
   const paint=0x94a1a8,rim=0x202932,edge=0x445565
   const pieces=[],diodes=[]
-  function box(w,h,d,x,y,z,ink=paint,radius=0){
-    const part=radius?new RoundedBoxGeometry(w,h,d,1,radius):new T.BoxGeometry(w,h,d).toNonIndexed()
-    part.translate(x,y,z)
+  function append(geometry,ink){
+    const part=geometry.index?geometry.toNonIndexed():geometry
     if(ink===null){diodes.push(part);return}
     const col=new T.Color(ink),colors=new Float32Array(part.attributes.position.count*3)
     for(let i=0;i<colors.length;i+=3)col.toArray(colors,i)
     part.setAttribute('color',new T.BufferAttribute(colors,3))
     pieces.push(part)
   }
-  box(1.27,1.32,.54,0,0,-.27,rim,.049)
+  function box(w,h,d,x,y,z,ink=paint,radius=0){
+    const part=radius?new RoundedBoxGeometry(w,h,d,1,radius):new T.BoxGeometry(w,h,d)
+    append(part.translate(x,y,z),ink)
+  }
+  function cable(points,r,ink){
+    const curve=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)))
+    append(new T.TubeGeometry(curve,14,r,7,false),ink)
+  }
+  function bolt(x,y,z,r){
+    append(new T.CylinderGeometry(r,r,.017,6).rotateX(Math.PI/2).translate(x,y,z),0xc1ccd2)
+    box(r*1.21,r*.32,.003,x,y,z+.009,rim)
+  }
+  // A shallow enclosure straddles two standoff rails. The flanges sit
+  // directly on the recessed pressure liner behind the console.
+  const dark=0x0d1822,orange=0xe59342
+  box(1.34,1.67,.046,0,.035,-.279,rim,.021)
+  box(1.289,1.61,.038,0,.037,-.247,edge,.012)
+  for(const s of [-1,1]){
+    box(.128,1.626,.12,.544*s,.033,-.192,paint,.015)
+    box(.071,1.431,.014,.544*s,.033,-.129,rim)
+    for(const y of [-.723,.79])bolt(.544*s,y,-.127,.032)
+    for(const y of [-.5,.49]){
+      box(.269,.099,.151,.542*s,y,-.146,rim,.016)
+      box(.07,.128,.079,.648*s,y,-.071,paint,.012)
+      bolt(.649*s,y,-.026,.02)
+    }
+    box(.18,.162,.131,.264*s,.828,-.198,dark,.012)
+    box(.127,.105,.102,.264*s,.815,-.132,paint,.014)
+    cable([[.264*s,.822,-.136],[.318*s,.972,-.118],[.358*s,1.136,-.193],[.319*s,1.181,-.306]],.028,rim)
+    cable([[.222*s,.822,-.131],[.264*s,.971,-.097],[.302*s,1.127,-.179],[.28*s,1.19,-.306]],.013,s<0?orange:0x5b9eb7)
+    box(.224,.122,.067,.296*s,1.161,-.269,edge,.018)
+    box(.112,.047,.079,.284*s,.955,-.128,paint,.011)
+    box(.144,.116,.131,.4*s,-.685,-.116,edge,.016)
+    cable([[.399*s,-.682,-.105],[.396*s,-.84,-.106],[.332*s,-.913,-.134],[.163*s,-.909,-.181],[.14*s,-.833,-.307]],.029,dark)
+    box(.137,.112,.074,.14*s,-.836,-.265,edge,.015)
+  }
+  box(.902,.228,.067,0,.761,-.191,rim,.016)
+  for(let j=0;j<23;j++)box(.021,.122,.024,(j-11)*.036,.764,-.151,edge)
+  box(1.27,1.32,.206,0,0,-.103,rim,.049)
+  for(const s of [-1,1]){
+    box(1.204,.038,.237,0,s*.642,-.042,edge,.012)
+    box(.581,.018,.032,.302*s,s*.638,.068,orange)
+  }
   box(1.23,1.28,.056,0,0,-.004,paint,.025)
   box(1.134,.81,.048,0,.11,.031,edge,.019)
   box(1.077,.749,.024,0,.11,.048,rim,.01)
@@ -136,11 +179,11 @@ export function makePanel(){
   box(.899,.079,.062,0,.573,.043,rim,.017)
   box(.86,.038,.068,0,.573,.048,null)
   for(let i=-1;i<=1;i++){
-    box(.319,.204,.105,i*.339,-.462,.069,rim,.026)
-    box(.24,.145,.068,i*.339,-.46,.132,edge,.018)
-    box(.167,.022,.014,i*.339,-.427,.163,null)
-    for(let k=0;k<3;k++)box(.144,.006,.009,i*.339,-.472-k*.016,.167,paint)
-    for(const side of [-1,1])box(.015,.214,.135,i*.339+side*.148,-.463,.116,paint,.007)
+    box(.319,.204,.072,i*.339,-.462,.05,rim,.026)
+    box(.24,.145,.054,i*.339,-.46,.088,edge,.018)
+    box(.167,.022,.014,i*.339,-.427,.114,null)
+    for(let k=0;k<3;k++)box(.144,.006,.009,i*.339,-.472-k*.016,.116,paint)
+    for(const side of [-1,1])box(.015,.214,.079,i*.339+side*.148,-.463,.086,paint,.007)
   }
   const coating=surfaceFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.41}))
   g.add(new T.Mesh(mergeGeometries(pieces),coating),new T.Mesh(mergeGeometries(diodes),lamp))
@@ -149,21 +192,33 @@ export function makePanel(){
     const key=[mode,open,repaired,isEN()].join('/')
     if(prev===key)return
     prev=key
-    const ink=lightColor(mode)
+    const ink=repaired?lightColor(mode):open?'#68efc6':'#ffb65f'
     lamp.color.set(ink)
-    c.fillStyle='#051727';c.fillRect(0,0,640,420)
-    c.fillStyle=repaired?'#7cd5ee':open?'#befbff':'#ff7967'
-    c.font='bold 28px monospace';c.fillText('BULKHEAD    /    '+(open?'HATCH OPEN':'SEALED'),32,50)
-    c.fillRect(32,75,575,4)
-    c.font='bold 75px sans-serif';c.fillStyle='white'
-    c.fillText(repaired?t('照明控制','LIGHTING'):open?t('侧门已开','HATCH OPEN'):t('屏蔽门终端','BULKHEAD'),32,191,572)
+    const gradient=c.createLinearGradient(0,0,640,420)
+    gradient.addColorStop(0,'#112c3a');gradient.addColorStop(1,'#040f19')
+    c.fillStyle=gradient;c.fillRect(0,0,640,420)
+    c.fillStyle=repaired?'#7cd5ee':ink
+    c.font='bold 28px monospace'
+    c.fillText(repaired?'CABIN   /   LIGHTING':'ACCESS   /   '+(open?'HATCH OPEN':'SEALED'),32,52)
+    for(let i=0;i<5;i++)c.fillRect(514+i*20,49-i*5,12,7+i*5)
+    c.fillRect(32,77,575,3)
+    c.fillStyle='#edfbff';c.font='bold 82px sans-serif'
+    c.fillText(repaired?t('照明控制','LIGHTING'):t('走廊终端','CORRIDOR'),32,186,572)
     c.fillStyle='#c2e5ee';c.font='bold 40px sans-serif'
-    const state=open?t('维修模式','Maintenance mode'):t('进入维修模式','Enter maintenance mode')
-    c.fillText(repaired?(presets[mode]||String(mode).toUpperCase()):state,36,275,568)
-    for(let i=0;i<16;i++){c.fillStyle=i<([11,16,6][mode]??16)?ink:'#153448';c.fillRect(36+i*36,323,27,44)}
+    const state=open?t('维修模式 · 侧门已开','Maintenance · Hatch open'):t('进入维修模式','Enter maintenance mode')
+    c.fillText(repaired?(presets[mode]||String(mode).toUpperCase()):state,36,270,568)
+    if(repaired){
+      for(let i=0;i<16;i++){c.fillStyle=i<([11,16,6][mode]??16)?ink:'#153448';c.fillRect(36+i*36,323,27,44)}
+    }else{
+      c.fillStyle=ink
+      c.fillRect(34,313,572,67)
+      c.fillStyle='#0d242e';c.font='bold 30px sans-serif'
+      c.fillText(open?t('通行许可','ACCESS GRANTED'):t('屏蔽门锁闭','BULKHEAD SEALED'),52,358,443)
+      for(let j=0;j<4;j++)c.fillRect(514+j*21,329,10,36)
+    }
     map.needsUpdate=true
   }
-  g.userData.setMode(0)
+  g.userData.setMode(0,false,false)
   return g
 }
 

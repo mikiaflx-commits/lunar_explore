@@ -93,7 +93,7 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
       const d=deck[key]
       const dist=Math.round(Math.hypot(g.here.x-st.x-d.x,g.here.z-st.z-d.z))
       const blocked=!canReach(st,g.here,key)
-      const label=key==='lights'&&!st.repaired?t('屏蔽门终端','Bulkhead terminal'):ice&&key==='tank'?t('应急氧瓶','Emergency O₂'):d.label
+      const label=d.label
       let info=dist+' m'
       if(key==='journal'&&g.read.includes(id))info=t('已读','Read')
       if(key==='tank'&&ice)info=t('剩余 '+cans+' 瓶',cans+' left')
@@ -110,13 +110,13 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
     if(!st.repaired){
       const open=st.maintenance
       const gate=bulkheads[type]
-      const side=gate.x<gate.panel?'left':'right'
+      const side=gate.x<gate.windowX?'left':'right'
       const status=open?t('侧通道已开启','Side passage open'):t('侧通道锁闭','Side passage sealed')
       const mode=open?t('检修白光','Inspection white'):t('应急红光','Emergency red')
-      title(t('安全联锁　 /　 ','INTERLOCK   /   ')+st.name,t('屏蔽门终端','Bulkhead terminal'),
+      title(t('安全联锁　 /　 ','INTERLOCK   /   ')+st.name,t('走廊终端','Corridor console'),
         '<div class="bulkState '+(open?'unlocked':'')+'"><div class="bulkIcon '+side+'" aria-hidden="true"><i></i></div><div><b>'+status+'</b><small>'+mode+'</small></div></div>'+
-        '<p>'+ (open?t('维修模式已启用。中央屏蔽门保持关闭。','Maintenance active. The central shield remains sealed.'):
-          t('维修模式将开启侧通道，并切换到白色检修灯。中央屏蔽门保持关闭。','Maintenance mode opens the side passage and switches on white work lights. The central shield stays sealed.'))+'</p>'+
+        '<p>'+ (open?t('请从侧门进入。修复设备后，整扇屏蔽门会自动升起。','Use the side door. The bulkhead will lift automatically after repairs.'):
+          t('维修模式将打开侧门并点亮白色检修灯。设备修好后，屏蔽门自动升起。','Maintenance mode opens the side door and turns on the white work lights. The bulkhead lifts after repairs.'))+'</p>'+
         row(open?btn('close',t('断开连接','Disconnect')):btn('maintenance',t('进入维修模式','Enter maintenance mode'),'primary')))
     }else{
       const color=lightColor(st.lightMode)
