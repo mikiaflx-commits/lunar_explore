@@ -2,7 +2,8 @@ name: Publish Lunar Echo 4.1
 
 on:
   push:
-    tags: ['v4.1.0']
+    branches: [main]
+    paths: ['.github/releases/v4.1.0.md']
 
 permissions:
   contents: write
@@ -12,41 +13,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     env:
+      TAG: v4.1.0
       TZ: UTC
       ARCHIVE: Lunar-Echo-v4.1.0.zip
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Package the tested offline build and source
         run: |
           test -s dist/月面回声.html
           test -s voices/data.js
           test -s README.md
-          git archive --format=zip -0 --prefix=月面回声/ --output="$ARCHIVE" "$GITHUB_SHA"
+          git archive --format=zip -0 --prefix=月面回声/ --output="$ARCHIVE" "refs/tags/$TAG"
           unzip -tq "$ARCHIVE"
           sha256sum "$ARCHIVE"
       - name: Publish the complete game
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$ARCHIVE" --verify-tag \
-            --title "月面回声 · Lunar Echo 4.1.0" --notes-file - <<'NOTES'
-          **下载下方的 Lunar-Echo-v4.1.0.zip**，解压后用 Chrome 或 Edge 打开 `月面回声/dist/月面回声.html`。支持离线游玩，无需安装。
-
-          - 驾驶月球车调查五座设施，寻找六名失踪队员，重新建立地月通信。
-          - 中英文界面、22 段英文旁白与无线电对话、四首配乐、三个独立存档。
-          - 探索时直接移动鼠标转向。前四站解谜后直接返回现场，按 M 查看地图，按 H 主动求助。
-
-          完整包包含离线游戏、双语指南、原声、实机截图、源码和测试。
-
-          **English** — Extract the ZIP and open `月面回声/dist/月面回声.html` in Chrome or Edge. Select English on the title screen. No installation or internet connection is required.
-          NOTES
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$ARCHIVE" --verify-tag \
+              --title "月面回声 · Lunar Echo 4.1.0" --notes-file ".github/releases/$TAG.md"
+          fi
       - name: Verify published release and compare the downloaded ZIP
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" --json url,tagName,isDraft,isPrerelease,assets
-          gh release download "$GITHUB_REF_NAME" --pattern "$ARCHIVE" --dir "$RUNNER_TEMP/check"
+          gh release view "$TAG" --json url,tagName,isDraft,isPrerelease,assets
+          gh release download "$TAG" --pattern "$ARCHIVE" --dir "$RUNNER_TEMP/check"
           cmp "$ARCHIVE" "$RUNNER_TEMP/check/$ARCHIVE"
           sha256sum "$RUNNER_TEMP/check/$ARCHIVE"
