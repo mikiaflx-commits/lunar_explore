@@ -18,9 +18,10 @@ const still=rot(), up=vec(0,1,0);
 const rects={
   floor:[0,0,512,512], quilt:[512,0,512,512], vent:[1024,0,512,256], label:[1024,256,512,128],
   caution:[1024,384,512,128], panel:[1536,0,512,512], welcome:[0,512,1536,256],
+  shieldSkin:[1536,143,512,369],
   exit:[0,768,1024,256], halo:[1536,512,512,512], rack:[1024,768,512,256],
   panorama:[0,1024,1536,512], applique:[1536,1024,512,512],
-  blocked:[0,1536,1024,204],escape:[0,1740,1024,208],wash:[0,1948,512,100],
+  blocked:[0,1536,1024,204],escape:[0,1740,1024,208],wash:[0,1948,512,100],sideDoor:[512,1948,512,100],
   hatch:[1024,1536,512,512],filter:[1536,1536,512,512]
 };
 export function atlas(type,extra) {
@@ -113,6 +114,12 @@ export function atlas(type,extra) {
   set('caution',()=>{
     box(0,0,512,128,'#141820');
     for(let i=0;i<12;i++)line(i*60,0,i*60-61,128,24,'#e1a242');
+  });
+  set('sideDoor',()=>{
+    box(0,0,512,100,'#111c27')
+    write('侧门',25,70,56,'#ecf7ff')
+    box(168,16,3,68,'#657689')
+    write('SIDE HATCH',200,64,45,'#cadedf')
   });
   set('welcome',()=>{
     box(0,0,1536,256,'#111920');box(31,38,180,180,'#efac67');
@@ -221,6 +228,7 @@ export function atlas(type,extra) {
 
 // Combine static primitives directly into a few indexed draws per habitat.
 export function kit(group,texture){
+  group.userData.atlas=texture;
   const steel=new T.MeshStandardMaterial({vertexColors:true,roughness:.65,metalness:.26});
   const print=new T.MeshStandardMaterial({vertexColors:true,map:texture,roughness:.77,metalness:.16});
   const glow=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false});
@@ -268,16 +276,34 @@ export function kit(group,texture){
     part(new T.TubeGeometry(path,14,r,6,false),0,0,0,1,1,1,c,steel);
   }
   function finish(){
+    const strips=[];
     for(const [mat,b] of batches){
       const g=new T.BufferGeometry();
       for(const [key,array,size] of [['position',b.p,3],['normal',b.n,3],['color',b.c,3],['uv',b.u,2]]){
         if(array.length)g.setAttribute(key,new T.Float32BufferAttribute(array,size));
       }
       g.setIndex(b.i);
+      if(mat===glow||mat===halo)strips.push([g.attributes.color,g.attributes.color.array.slice()]);
       const mesh=new T.Mesh(g,mat);
       mesh.receiveShadow=false;
       group.add(mesh);
     }
+    let current;
+    // Repaint the emissive strips only when a lighting circuit switches.
+    // Signs, instrument displays and safety pictograms retain their colours.
+    group.userData.setLightColor=ink=>{
+      if(current===ink)return;
+      current=ink;
+      const tint=ink?new T.Color(ink):null;
+      for(const [attr,original] of strips){
+        if(!tint)attr.array.set(original);
+        else for(let i=0,j=0;i<attr.count;i++,j+=3){
+          const brightness=Math.max(original[j],original[j+1],original[j+2]);
+          attr.setXYZ(i,tint.r*brightness,tint.g*brightness,tint.b*brightness);
+        }
+        attr.needsUpdate=true;
+      }
+    };
   }
   const shapes=new Map();
   function curved(key,make,x,y,z,w,h,d,col,q=still,emitting=false){
@@ -462,10 +488,6 @@ export function makeInterior(type='power') {
       rib(z,wide-.197,high-.116,.197,.217);
     }
   }
-
-  // Mounting socket for the lighting console on the starboard side.
-  box(3.035,1.62,-6.05,.39,1.398,1.367,rail);
-  box(2.94,2.298,-6.05,.22,.074,1.25,alloy);
 
   // Rear face of the airlock, with clearance for the inner sliding leaves.
   box(0,3.915,-.077,6.4,1.69,.15,rail);

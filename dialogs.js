@@ -1,3 +1,4 @@
+import {captionSettings} from './captionSettings.js'
 import {task,puzzleBody,puzzleInput} from './puzzles.js'
 import {assistName,travelGoal,atGate} from './drive.js'
 import {lockMessage} from './airlock.js'
@@ -29,6 +30,7 @@ function controls(g){
     '<p class="fine">'+t('点击场景锁定鼠标。触屏用摇杆移动，滑动转向，轻点交互。每 15 秒和发现新线索时自动保存。','Click the scene to lock the mouse. On touch screens, use the stick to move, swipe to turn and tap to interact. Autosaves every 15 seconds and on new discoveries.')+'</p>'+
     '<div class="trackLine"><span>'+t('当前配乐','Now playing')+'</span><strong>'+(g.track||t('月面回声','Lunar Echo'))+'</strong>'+btn('nextTrack',t('下一首','Next track'))+'</div>'+
     row(btn('intro',t('回看片头','Replay intro')),btn('practice',t('天线校准练习　T','Antenna practice · T')))+
+    captionSettings(g.captions)+
     row(btn('music',g.music?t('关闭配乐','Music off'):t('开启配乐','Music on')),btn('voices',g.voices?t('关闭英文语音','Voices off'):t('开启英文语音','Voices on')),btn('sound',g.muted?t('开启声音','Unmute'):t('关闭声音','Mute all')))+
     row(btn('restart',t('重新开始','Restart'),'danger'),btn('home',t('返回主菜单','Main menu')))+
     row(btn('save',t('保存进度','Save')),btn('close',t('继续游戏','Resume'),'primary'))
@@ -37,8 +39,9 @@ function controls(g){
 function guidance(g,st,info){
   const lockHelp=t('左键或 E 开门，走进闸室中央，再按一次，关门调压。等另一道门打开后走出去。','Click or press E to open the door. Walk into the middle of the airlock, press again to seal it and equalize pressure, then walk through the other door.')
   if(g.cycling)return '<b>'+lockMessage(g.cycling,player)+'</b>　'+lockHelp
-  if(g.indoor?.type==='ice'&&g.indoor!==st)return t('主气闸损坏。按 M 选择检修通道，抵达后按住 W 穿过绿色指示灯，回车内补氧。','The main airlock is jammed. Select Service passage on the map, then hold W past the green lights to the yard. Refill at the rover.')
+  if(g.indoor?.type==='ice'&&g.indoor!==st)return t('主气闸损坏。按 M 选择检修通道，抵达后按 E 绕过塌方，或沿青色箭头返回车内补氧。','The main airlock is jammed. Select Service passage on the map, then press E or follow the cyan arrows into the yard. Refill at the rover.')
   if(!st)return t('地月通信已恢复。收集五份日志，解锁来自家的私人电文。','Earth is back online. Read all five journals to unlock a private message from home.')
+  if(g.indoor===st&&!st.maintenance)return t('在舱内地图选「屏蔽门终端」，抵达后按 E 进入维修模式。白灯亮起后，从屏蔽门侧面绕到主控台。','Select Bulkhead terminal on the deck map and press E there. Enter maintenance mode, then take the side passage to the main console under white lights.')
   if(g.indoor===st&&g.stage===1&&!g.aimReady)return t('在主控终端连接天线。调节方位角和仰角，把准星对准地球中心，再同步波形。','Connect to the dish at the main terminal. Center the reticle on Earth with azimuth and elevation, then match the carrier.')
   if(g.indoor===st)return t('按 M 选择主控终端，抵达后按 E。','Press M and select the main terminal. Press E on arrival. ')+info.hint
   if(g.indoor)return t('从'+g.indoor.name+'南侧气闸离开。','Leave '+g.indoor.name+' through the south airlock. ')+lockHelp
@@ -47,7 +50,7 @@ function guidance(g,st,info){
   if(g.drive&&atGate(player.x,player.z))return t('请继续向前驶离门区，再刹车。门区内禁止下车。','Drive clear of the gate before braking. You cannot dismount in the gate zone.')
   if(dest.gate)return t('驶向'+dest.name+'。辅助驾驶会停在门前。等门升起后按住 W 约 2.5 秒穿过，用空格刹车。','Approach '+dest.name+'. Autodrive stops short of the gate. Once it lifts, hold W for about 2.5 seconds to pass through and brake with Space. ')+
     (dest.leaving?t('出门后按 H 继续辅助驾驶。','Press H outside to continue with autodrive.'):t('驶入院内后左键下车。','Click to dismount in the yard.'))
-  if(st.type==='ice')return t('月震损毁制氧电解槽和气闸驱动器，双门锁死。下车后面朝建筑，从右侧破开的检修通道直接走入。全程靠宇航服供氧。','The quake broke the electrolyzer and airlock actuators. Both doors are jammed. Dismount, face the building and walk through the breach on the right. You are on suit oxygen.')
+  if(st.type==='ice')return t('月震损毁制氧电解槽和气闸驱动器，双门锁死。下车后面朝建筑，在右侧检修通道按 E，或沿橙色箭头绕过塌方。全程靠宇航服供氧。','The quake broke the electrolyzer and airlock actuators. Both doors are jammed. Dismount, face the building and use the service passage on the right. Press E or follow the amber arrows around the cave-in. You are on suit oxygen.')
   return t('跟随橙色标记前往'+st.name+'南侧。','Follow the orange marker to the south side of '+st.name+'. ')+(g.drive?t('在停车区刹车，左键下车。','Brake in the parking area and click to dismount. '):'')+lockHelp
 }
 
@@ -64,12 +67,12 @@ export function dialogs(g,act){
     const same=g.menu===name,scroll=same?panel.scrollTop:0
     if(!same)reset()
     g.menu=name;modal.hidden=false;act.release()
-    panel.className=['map','region'].includes(name)?'wide':name==='puzzle'?'puzzlePanel':name==='pause'?'pausePanel':''
+    panel.className=['map','region'].includes(name)?'wide':name==='puzzle'?'puzzlePanel':name==='pause'?'pausePanel':name==='failed'?'failedPanel':''
     panel.lang=isEN()?'en':'zh-CN'
     const st=stations[g.stage]
     const title=(tag,text,body,exit='close')=>{
       panel.innerHTML='<div class="eyebrow">'+tag+'</div><h2 id="dialogTitle">'+text+'</h2>'+
-        '<button class="iconBtn" aria-label="'+t('关闭','Close')+'" data-act="'+exit+'">'+icon('close')+'</button>'+body
+        (name==='failed'?'':'<button class="iconBtn" aria-label="'+t('关闭','Close')+'" data-act="'+exit+'">'+icon('close')+'</button>')+body
       panel.scrollTop=scroll
     }
     const routeBtn=()=>btn('guide',assistName(g),'primary')
@@ -94,6 +97,13 @@ export function dialogs(g,act){
       drawMap($('chart'),player,rover,stations,g.stage)
     }else if(name==='pause'){
       title(t('月面回声　 /　 暂停','LUNAR ECHO   /   PAUSED'),t('已暂停','Paused'),controls(g))
+    }else if(name==='failed'){
+      const speed=(Math.abs(g.exitSpeed)*3.6).toFixed(1)+' km/h'
+      const cause=g.failure==='fall'?t('跳车撞击 · ','Impact on dismount · ')+speed:t('缺氧 · 主氧罐耗尽','Hypoxia · Oxygen depleted')
+      title(t('生命体征丢失','VITAL SIGNAL LOST'),t('任务失败','Mission failed'),
+        '<div class="flatline"><b>HP　0%</b><svg viewBox="0 0 300 48" aria-hidden="true"><path d="M0 26H16L22 22L28 26H41L46 34L50 4L57 44L63 25H82L96 21L109 26H300"/></svg></div>'+
+        '<strong>'+cause+'</strong><p>'+t('复活后回到着陆点，生命值和氧气补满。保留调查进度、维修状态及剩余物资。','Revive at the landing site with full health and oxygen. Evidence, repairs and remaining supplies carry over.')+'</p>'+
+        row(btn('home',t('返回主菜单','Main menu')),btn('respawn',t('复活','Revive'),'primary')))
     }else if(name==='restart'){
       title(t('重启任务　 /　 00','RESET   /   00'),t('重新开始任务？','Restart this mission?'),
         '<p>'+t('这会重置当前存档的任务进度，你将回到着陆点。','This resets progress in the current save slot and returns you to the landing site.')+'</p>'+
@@ -104,7 +114,7 @@ export function dialogs(g,act){
       title(t('舱外协助　 /　 ','EVA ASSIST   /   ')+fmt(Math.min(g.stage+1,5)),st?st.mission:t('任务完成','Mission complete'),
         '<p>'+intro()+'</p>'+note(t('下一步','Next step'),guidance(g,st,info))+
         (g.indoor?.type==='ice'?note(t('制氧机损坏 · 剩余 '+g.cans+' 瓶','O₂ offline · '+g.cans+' bottles left'),t('气闸锁死，无法调压。宇航服持续吹扫冰尘，耗氧加快。按 M 查找氧瓶，或从检修通道回车内补氧。','Airlock jammed. The suit uses extra O₂ to purge ice dust. Use M to find the bottles or head back through the passage to refill in the rover.'),true):'')+
-        '<p class="fine">'+t('菜单暂停耗氧。引导时用方向键、WASD 或左键取消。救援保留调查进度和氧瓶库存。','Oxygen use pauses in menus. Arrows, WASD or a click cancel guidance. Rescue preserves clues and bottle inventory.')+'</p>'+
+        '<p class="fine">'+t('菜单暂停耗氧。缺氧持续扣血，跳车车速越快伤害越大。方向键、WASD 或左键取消引导。','Menus pause oxygen use. An empty tank drains health. Faster exits cause more injury. Arrows, WASD or a click cancel guidance.')+'</p>'+
         (hint&&info?note(t('终端答案','Solution'),aim+info.answer,true):'')+
         row(btn('rescue',t('救援至着陆点','Rescue to landing site')),!g.indoor&&!g.drive&&!g.cycling?btn('call',t('召回月球车　R','Call rover · R')):'')+
         row(btn('map',t('地图','Map')),info?btn('answer',hint?t('隐藏答案','Hide solution'):t('查看答案','Solution'),'danger'):'',st&&!g.cycling?routeBtn():btn('close',t('继续游戏','Resume'),'primary')))

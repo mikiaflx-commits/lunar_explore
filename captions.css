@@ -1,0 +1,70 @@
+/* Captions stay independent from the HUD language and panel scroll area. */
+#radioCaption {
+  position:absolute;
+  pointer-events:none;
+  left:50%;
+  transform:translateX(-50%);
+  width:max-content;
+  max-width:min(620px,52vw);
+  padding:.46em 1.12em .6em;
+  color:#fff;
+  text-align:center;
+  text-wrap:balance;
+  overflow-wrap:anywhere;
+  background:linear-gradient(100deg,#07101cee,#091826f5 56%,#07101cee);
+  border:1px solid #9fdaff3d;
+  border-radius:5px;
+  box-shadow:0 3px 16px #02081148;
+  font-size:clamp(15px,1.16vw,22px);
+  line-height:1.44;
+  z-index:2
+}
+#radioCaption:lang(zh){letter-spacing:.045em}
+#radioSpeaker {
+  color:var(--ice);
+  font-size:max(11px,.74em);
+  letter-spacing:.095em;
+  font-weight:600;
+  margin-bottom:.18em;
+}
+#radioSpeaker:before {
+  display:inline-block;
+  content:'';
+  width:1.16em;
+  height:.81em;
+  margin-right:.56em;
+  background:currentColor;
+  clip-path:polygon(0 38%,12% 38%,12% 60%,0 60%,0 38%,23% 38%,23% 14%,34% 14%,34% 83%,23% 83%,23% 38%,44% 38%,44% 0,56% 0,56% 100%,44% 100%,44% 38%,66% 38%,66% 21%,77% 21%,77% 76%,66% 76%,66% 38%,88% 38%,100% 38%,100% 60%,88% 60%,88% 38%);
+}
+#radioCaption[data-layer=field]{bottom:calc(var(--top) + 56px)}
+#hud.radioActive{--radio-actions:max(17%,calc(var(--top) + 145px))}
+#hud.radioActive #actionRow,#hud.radioActive #cycle{bottom:var(--radio-actions)}
+#hud.radioActive #actionRow.inlock{bottom:calc(var(--radio-actions) + 74px)}
+#game{--caption-zone:clamp(94px,12dvh,131px)}
+#modal.radioActive{padding-bottom:var(--caption-zone)}
+#modal.radioActive #panel{max-height:calc(94dvh - var(--caption-zone))}
+#radioCaption[data-layer=dialog]{z-index:10;bottom:calc(var(--caption-zone)/2);transform:translate(-50%,50%);max-width:min(680px,94vw)}
+#filmCaption:lang(en){letter-spacing:.018em}
+#filmSpeaker:lang(en){letter-spacing:.09em}
+@media(max-width:960px),(max-height:600px) {
+  #radioCaption{font-size:14px}
+  #radioCaption[data-layer=field]{max-width:46vw;bottom:60px}
+  #hud.radioActive{--radio-actions:max(24%,145px)}
+}
+@media(max-width:690px) and (min-height:521px) {
+  #radioCaption[data-layer=field]{bottom:max(calc(27% + 100px),280px);max-width:92vw}
+  #hud.radioActive{--radio-actions:27%}
+  #hud.radioActive #actionRow.inlock{bottom:calc(27% + 65px)}
+  #hud.radioActive:has(.inlock) ~ #radioCaption[data-layer=field]{bottom:max(calc(27% + 127px),280px)}
+}
+@media(max-height:520px) {
+  #game{--caption-zone:77px}
+  #radioCaption{font-size:13px;padding:.27em .78em .4em}
+  #radioSpeaker{margin:0}
+  #radioCaption[data-layer=field]{max-width:52vw;bottom:50px}
+  #hud.radioActive{--radio-actions:120px}
+  #filmCaption{line-height:1.27}
+}
+@media(max-height:520px) and (max-width:690px) {
+  #radioCaption[data-layer=field]{max-width:46vw;left:55%}
+}

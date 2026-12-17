@@ -1,12 +1,95 @@
-// English speech is rendered in advance and embedded in the offline build.
-// Use the same audio context as the music and suit sounds.
+// Each recording is cut into phrases at mix time. The same timing sheet
+// drives the subtitles in either language and a text-only playback mode.
 import takes from './voices/data.js'
+import script from './voices/script.json' with {type:'json'}
+import timing from './voices/timing.js'
+import {isEN} from './locale.js'
+
+const speakers={
+  earth:['Earth Control · Lu Hang','地球指挥中心 · 陆航'],
+  xu:['Xu Zhao','许照'],
+  song:['Song Yi','宋仪'],
+  zhou:['Zhou Qi','周祺'],
+  child:['Xiaoxu','小栩']
+}
+const channel={
+  call:['One-way call','单向呼叫'],
+  rover:['Rover log','车载录音'],
+  power:['Power log','能源站录音'],
+  relay:['Relay log','中继站录音'],
+  ice:['Ice Well log','冰井站录音'],
+  clock:['Time Lab log','授时站录音'],
+  control:['Recovered audio','恢复录音'],
+  intro1:['Suit log','宇航服录音'],
+  intro2:['Last transmission','最后通信'],
+  intro3:['Time Lab log','授时站录音'],
+  intro4:['One-way call','单向呼叫']
+}
+const captionOptions=['zh','en','off']
+const virtualClock=()=>performance.now()/1000
+
+function makeCaptions(){
+  const node=id=>document.getElementById(id)
+  const film=node('filmCaption'), modal=node('modal'), hud=node('hud')
+  const radio=document.createElement('div')
+  radio.id='radioCaption'
+  radio.setAttribute('aria-live','polite')
+  radio.setAttribute('aria-atomic','true')
+  radio.innerHTML='<div id="radioSpeaker"></div><div id="radioWords"></div>'
+  node('game').append(radio)
+  const targets={
+    intro:[film,node('filmSpeaker'),node('filmWords')],
+    field:[radio,node('radioSpeaker'),node('radioWords')]
+  }
+  radio.hidden=true
+  film.hidden=true
+  let previous=''
+  return (track,language,time)=>{
+    const layer=track?.scene==='intro'?'intro':track?.scene?'dialog':'field'
+    const visible=track&&!track.hold&&language!=='off'
+    const id=track?.queue[0]?.id
+    let phrase=0
+    if(visible&&id){
+      const marks=timing[id]
+      // Begin the first caption under the brief opening fade. Longer
+      // radio silences (including the last knock) must stay empty.
+      if(time>=(layer==='intro'?-.15:0)&&time<marks[0]){
+        phrase=1
+        while(phrase+1<marks.length&&time>=marks[phrase+1])phrase++
+      }
+    }
+    const key=[layer,id,phrase,language,!!visible].join('/')
+    if(key===previous)return
+    previous=key
+    hud.classList.toggle('radioActive',!!phrase&&layer==='field')
+    modal.classList.toggle('radioActive',!!visible&&layer==='dialog')
+    film.hidden=layer!=='intro'||!phrase
+    radio.hidden=layer==='intro'||!phrase
+    if(!phrase)return
+    const [container,by,words]=targets[layer==='intro'?'intro':'field']
+    const col=language==='zh'?1:0
+    const label=speakers[script[id][0]][col]
+    const suffix=channel[id]?.[col]
+    container.lang=col?'zh-CN':'en'
+    container.dataset.layer=layer
+    by.textContent=suffix?label+'  /  '+suffix:label
+    words.textContent=script[id][phrase][col]
+  }
+}
 
 export function createRadio(audio){
-  let enabled=true
-  try{enabled=localStorage.getItem('lunar-echo.voice')!=='off'}catch{}
+  let enabled=true,preference
+  try{
+    enabled=localStorage.getItem('lunar-echo.voice')!=='off'
+    const value=localStorage.getItem('lunar-echo.captions')
+    if(captionOptions.includes(value))preference=value
+  }catch{}
+  const language=()=>preference??(isEN()?'en':'zh')
   let tape=null
   const decoded=new Map()
+  const display=makeCaptions()
+  const position=track=>track?.clock?track.clock()-track.start:track?.offset??0
+  const render=()=>display(tape,language(),position(tape))
 
   function buffer(id){
     if(!decoded.has(id)){
@@ -19,85 +102,116 @@ export function createRadio(audio){
   }
   function duck(on){
     if(!audio.scoreLevel)return
-    audio.scoreLevel.gain.setTargetAtTime(on ? .39 : 1,audio.ctx.currentTime,on ? .065 : .24)
+    audio.scoreLevel.gain.setTargetAtTime(on?.39:1,audio.ctx.currentTime,on?.065:.24)
   }
-  function fade(track){
-    if(!track?.source)return
+  function interrupt(track){
+    track.revision++
+    track.offset=position(track)
+    track.clock=null
+    if(!track.source)return
     const t=audio.ctx.currentTime
-    track.volume.gain.setTargetAtTime(0,t,.009)
-    track.source.stop(t+.055)
+    track.volume.gain.setTargetAtTime(0,t,.006)
+    track.source.stop(t+.035)
     track.source=null
+    duck(false)
   }
   function stop(){
-    if(!tape)return
-    fade(tape)
+    if(tape)interrupt(tape)
     tape=null
-    duck(false)
+    render()
+  }
+  function advance(track){
+    const item=track.queue.shift()
+    if(item.after)audio.play(item.after)
+    if(!track.queue.length){stop();return}
+    track.offset=-(track.queue[0].gap||0)
+    track.clock=null
+    run(track)
   }
   // A scene change or a skip invalidates even a pending decoder. A paused
   // transmission retains its exact offset, including any scheduled gap.
   async function run(track){
     if(tape!==track||track.hold)return
     const current=++track.revision
-    const item=track.queue[0]
-    if(!item){stop();return}
-    try{
-      const clip=await buffer(item.id)
-      if(tape!==track||track.revision!==current||track.hold)return
-      const ctx=audio.ctx
-      const delay=Math.max(0,-track.offset)
-      const source=track.source=ctx.createBufferSource()
-      source.buffer=clip
-      const volume=track.volume=ctx.createGain()
-      volume.gain.value=0
-      volume.gain.setTargetAtTime(.87,ctx.currentTime,.008)
-      source.connect(volume)
-      volume.connect(audio.master)
-      source.onended=()=>{
-        source.disconnect()
-        volume.disconnect()
-        if(tape!==track||track.source!==source)return
+    const {id}=track.queue[0]
+    render()
+    const valid=()=>tape===track&&track.revision===current&&!track.hold
+    const ctx=audio.ctx
+    if(enabled&&ctx&&!audio.failed){
+      try{
+        const clip=await buffer(id)
+        if(!valid())return
+        const delay=Math.max(0,-track.offset)
+        const source=track.source=ctx.createBufferSource()
+        source.buffer=clip
+        const volume=track.volume=ctx.createGain()
+        volume.gain.value=0
+        volume.gain.setTargetAtTime(.94,ctx.currentTime,.008)
+        source.connect(volume)
+        volume.connect(audio.master)
+        source.onended=()=>{
+          source.disconnect()
+          volume.disconnect()
+          if(!valid()||track.source!==source)return
+          track.source=null
+          duck(false)
+          advance(track)
+        }
+        track.clock=()=>ctx.currentTime
+        const now=ctx.currentTime
+        track.start=now-track.offset
+        source.start(now+delay,Math.max(0,track.offset))
+        duck(true)
+        return
+      }catch{
+        if(!valid())return
         track.source=null
-        if(item.after)audio.play(item.after)
-        track.queue.shift()
-        track.offset=-(track.queue[0]?.gap||0)
-        run(track)
       }
-      duck(true)
-      track.start=ctx.currentTime-track.offset
-      source.start(ctx.currentTime+delay,Math.max(0,track.offset))
-    }catch{
-      // A browser with no audio decoder can still complete the mission.
-      if(tape===track&&track.revision===current)stop()
     }
+    // Voice disabled or no decoder. No silent audio buffer is scheduled.
+    track.clock=virtualClock
+    track.start=virtualClock()-track.offset
   }
   function play(scene,...lines){
     stop()
-    if(!enabled||!audio.ctx||audio.failed||!lines.length)return
-    const queue=lines.map(line=>typeof line==='string'?{id:line,gap:0}:line)
+    if(!lines.length||(!enabled&&language()==='off'))return
+    const queue=lines.map(line=>typeof line==='string'?{id:line}:line).filter(line=>Object.hasOwn(timing,line.id))
+    if(!queue.length)return
     tape={scene,queue,offset:-(queue[0].gap||0),revision:0,hold:false}
     run(tape)
   }
   function sync(menu,hidden){
     if(!tape)return
-    // Looking at the map during an EVA must not cost a one-time line.
     const pause=menu==='pause'||menu==='restart'||
-      (tape.scene===''&&(menu==='map'||menu==='region'||menu==='help'))
+      (tape.scene===''&&['map','region','help','collection'].includes(menu))
     if(!pause&&tape.scene!==menu){stop();return}
-    const hold=hidden||pause
-    if(hold===tape.hold)return
-    tape.hold=hold
-    if(hold){
-      tape.revision++
-      if(tape.source)tape.offset=audio.ctx.currentTime-tape.start
-      fade(tape)
-      duck(false)
-    }else run(tape)
+    const hold=!!hidden||pause
+    if(hold!==tape.hold){
+      tape.hold=hold
+      if(hold)interrupt(tape)
+      else run(tape)
+    }
+    if(tape.clock===virtualClock&&position(tape)>=timing[tape.queue[0].id][0])advance(tape)
+    else render()
   }
   function toggle(){
     enabled=!enabled
-    if(!enabled)stop()
     try{localStorage.setItem('lunar-echo.voice',enabled?'on':'off')}catch{}
+    if(!tape)return
+    if(!enabled&&language()==='off'){stop();return}
+    interrupt(tape)
+    run(tape)
   }
-  return {play,stop,sync,toggle,get enabled(){return enabled},get busy(){return !!tape}}
+  function setCaptions(value){
+    if(!captionOptions.includes(value))return
+    preference=value
+    try{localStorage.setItem('lunar-echo.captions',value)}catch{}
+    if(!enabled&&value==='off')stop()
+    else render()
+  }
+  function cycleCaptions(){
+    setCaptions(captionOptions[(captionOptions.indexOf(language())+1)%captionOptions.length])
+  }
+  return {play,stop,sync,toggle,setCaptions,cycleCaptions,
+    get enabled(){return enabled},get captions(){return language()},get busy(){return !!tape}}
 }

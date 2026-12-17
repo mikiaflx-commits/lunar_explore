@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 const result=await build({
   stdin:{resolveDir:fileURLToPath(new URL('../',import.meta.url)),contents:`
     export * from './sites.js'
+    export {makeStation} from './station.js'
+    export {Raycaster,Vector3} from 'three'
     export {saveBank} from './saves.js'
     export {lockControl} from './airlock.js'
     export * from './drive.js'
@@ -16,6 +18,7 @@ const result=await build({
 })
 const {
   stations,depots,breach,inBreach,radius,iceSite,lockControl,saveBank,walkable,driveable,yard,gatePoint,route,
+  breachRooms,breachPath,breachRoute,restoreBreach,makeStation,Raycaster,Vector3,
   player:p,rover:r,range,nearRover,free,atGate,tickGates,callRover,travelGoal,getRoute,
   insideDeck,planFor,deckFor,deckRoute
 }=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
@@ -214,9 +217,61 @@ for(const [stage,station] of stations.entries()){
   const stop=testPath(stage,false)
   Object.assign(p,stop)
   if(station.type==='ice'){
-    for(let dz=1.7;dz>=-6.3;dz-=.01){
-      assert.ok(free(p.x,station.z+dz)||insideDeck(breach.x,dz,false,station),'gap in gallery')
-      if(dz<1&&dz>-4.92)assert.ok(inBreach(p.x,station.z+dz))
+    const world=([x,z])=>({x:station.x+x,z:station.z+z})
+    const clear=(x,z)=>z-station.z>=breach.lip?free(x,z):
+      insideDeck(x-station.x,z-station.z,false,station)
+    const waypoints=breachPath.map(world)
+    assert.deepEqual(waypoints[0],stop)
+    assert.ok(range(waypoints.at(-1),world(deckFor(station).out.at))<1e-6)
+    assert.ok(!insideDeck(breach.x,-2,false,station),'the old route must hit debris')
+    assert.ok(!inBreach(p.x,station.z-2,true),'camera crosses the collapsed rack')
+    assert.ok(!inBreach(p.x,station.z-2))
+    for(const enter of [true,false]){
+      const path=enter?waypoints:[...waypoints].reverse()
+      const target=path.at(-1)
+      const checkCrossing=start=>{
+        const guided=breachRoute(start,enter)
+        assert.equal(guided.entering,enter)
+        assert.equal(guided.exiting,!enter)
+        assert.ok(guided.points.length&&range(guided.points.at(-1),target)<1e-6)
+        assert.ok(follows(start,guided.points,clear,'assisted breach crossing',.01))
+      }
+      assert.ok(follows(path[0],path.slice(1),clear,'manual bend in gallery',.01))
+      checkCrossing(path[0])
+      // Resuming an old save inside the obstruction must retain its side.
+      for(const depth of [-1.3,-2.7]){
+        const pos=world([breach.x,depth])
+        restoreBreach(pos)
+        assert.ok(inBreach(pos.x,pos.z))
+        assert.equal(pos.z>station.z-2,depth> -2)
+        checkCrossing(pos)
+      }
+      for(const [l,r,a,b] of breachRooms){
+        for(const x of [l,(l+r)/2,r])for(const z of [a,(a+b)/2,b]){
+          const pos=world([x,z])
+          assert.ok(inBreach(pos.x,pos.z))
+          const resumed={...pos}
+          restoreBreach(resumed)
+          assert.deepEqual(resumed,pos)
+          checkCrossing(pos)
+        }
+      }
+    }
+    // Test the visible wreckage as well as the collision data. The old
+    // corridor is physically blocked at the boots, visor and PLSS heights.
+    const mesh=makeStation('ice')
+    mesh.updateMatrixWorld(true)
+    function occluded([x,z],[u,v],height,offset){
+      const dir=new Vector3(u-x,0,v-z)
+      const length=dir.length()
+      dir.normalize()
+      const start=new Vector3(x-dir.z*offset,height,z+dir.x*offset)
+      return new Raycaster(start,dir,0,length).intersectObject(mesh,true).length>0
+    }
+    for(const y of [.18,1.65,2.23])for(const offset of [-.27,0,.27]){
+      assert.ok(occluded(breachPath[0],breachPath.at(-1),y,offset),'missing collapse')
+      for(let k=1;k<breachPath.length;k++)
+        assert.ok(!occluded(breachPath[k-1],breachPath[k],y,offset),'model blocks the marked passage')
     }
     assert.ok(!free(station.x,station.z+4))
     assert.ok(!insideDeck(0,0,false,station))

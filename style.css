@@ -254,12 +254,12 @@ kbd{font:600 13px/1 var(--mono);display:inline-flex;align-items:center;justify-c
 #antenna .nav{width:70vw}
 .aimReadout{padding:5px 10px}
 }
-#reserve{position:absolute;left:var(--pad);bottom:calc(var(--top) + 90px);background:#051523cf;border:1px solid #70daef88;color:var(--ice);font-size:13px;border-radius:5px;padding:4px 8px}
+#reserve{position:absolute;left:var(--pad);bottom:calc(var(--top) + 112px);background:#051523cf;border:1px solid #70daef88;color:var(--ice);font-size:13px;border-radius:5px;padding:4px 8px}
 #reserve kbd{height:20px;min-width:20px}
-#actionRow.driving:has(+ #cycle + #reserve:not([hidden])){bottom:calc(var(--top) + 134px)}
+#actionRow.driving:has(+ #cycle + #reserve:not([hidden])){bottom:calc(var(--top) + 148px)}
 .lamp{margin-top:10px;padding:17px}
 .indoors .radar{filter:drop-shadow(0 1px 7px #000a)}
-@media(max-width:690px){#reserve{bottom:122px;left:16px;font-size:11px}#stick{bottom:165px}}
+@media(max-width:690px){#reserve{bottom:166px;left:16px;font-size:11px}}
 #actionRow.inlock{bottom:calc(16% + 78px)}
 @media(max-width:890px){#actionRow.inlock{bottom:calc(27% + 73px)}}
 @media(max-height:540px){#cycle{bottom:13%}#actionRow.inlock{bottom:calc(13% + 65px)}}
@@ -304,3 +304,39 @@ kbd{font:600 13px/1 var(--mono);display:inline-flex;align-items:center;justify-c
  .round{width:52px;height:52px}
 }
 @media(min-width:891px) and (max-width:1010px){.commands .movement:nth-child(2){display:none}}
+
+/* The suit readout keeps injury visible while oxygen is refilling. */
+.vitalOxy b{flex:0 0 1.25em}
+.vitalOxy>span{min-width:4ch;text-align:right}
+.vitalOxy.life{margin-bottom:2px}
+.life .line i{background:#87efbb}
+.critical .life{color:#ff8174}
+.critical .life .line i{background:currentColor}
+#injury{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse,transparent 36%,#bd0d136b 89%,#e34138c4)}
+#injury.hit{animation:impact .63s ease-out}
+#injury.hypoxia{opacity:.7;animation:breath 1.5s infinite alternate}
+@keyframes impact{from{opacity:1}to{opacity:0}}
+@keyframes breath{from{opacity:.35}to{opacity:1}}
+@media(pointer:coarse){#stick{bottom:calc(var(--top) + 104px)}#reserve:not([hidden])~#stick{bottom:calc(var(--top) + 150px)}}
+@media(max-width:690px){#stick{bottom:171px}#reserve:not([hidden])~#stick{bottom:204px}}
+@media(prefers-reduced-motion:reduce){#injury.hypoxia{animation:none}}
+#panel.failedPanel{border-top-color:#ff7664;background:linear-gradient(150deg,#291d26,#091521 68%)}
+.failedPanel p{text-wrap:pretty}
+.failedPanel .eyebrow,.failedPanel strong,.flatline{color:#ff907e}
+.flatline{display:flex;align-items:center;gap:20px;font:600 20px var(--mono);border-block:1px solid #ff907e45;padding:12px 0;margin:0 0 20px;white-space:nowrap}
+.flatline svg{flex:1;width:0;height:44px;stroke:currentColor;stroke-width:1.8;fill:none}
+.bulkState{display:flex;align-items:center;gap:24px;padding:22px;background:#ff6f5510;color:#ff907e;border-left:3px solid}
+.bulkState.unlocked{color:#edfbff;background:#dcf4ff12}
+.bulkState small{display:block;margin-top:5px;font-size:13px}
+.bulkIcon{display:flex;width:76px;height:54px;border:2px solid;padding:4px;gap:4px;clip-path:polygon(0 12%,10% 0,90% 0,100% 12%,100% 100%,0 100%)}
+.bulkIcon.left{transform:scaleX(-1)}
+.bulkIcon:before,.bulkIcon:after,.bulkIcon i{content:'';flex:1;border:1px solid;background:repeating-linear-gradient(125deg,currentColor 0 1px,transparent 1px 5px)}
+.bulkIcon:after{flex:.7;background:currentColor}
+.unlocked .bulkIcon:after{background:none;border-style:dashed}
+.place:disabled{opacity:.45;cursor:not-allowed}
+.lampGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.lampGrid .lamp{margin:0;justify-content:flex-start;padding:13px}
+.lampGrid .lamp[aria-pressed=true]{border-color:var(--ice);color:var(--ice);background:#133347}
+.lampGrid .dot{width:9px;height:9px}
+.customLamp{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);margin-top:18px;padding-top:18px;font-size:14px}
+.customLamp input{cursor:pointer;flex:1;min-width:34px;background:#071824;border:1px solid var(--line);height:44px;padding:3px}

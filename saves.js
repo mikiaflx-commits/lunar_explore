@@ -1,4 +1,5 @@
-import {stations,depots,iceSite,breach,driveable} from './sites.js'
+import {stations,depots,iceSite,breach,driveable,restoreBreach} from './sites.js'
+import {validLamp} from './systems.js'
 import {deckFor} from './deck.js'
 
 // One atomic record per investigation. Keep the previous editions' keys intact.
@@ -42,7 +43,8 @@ export function saveBank(){
       version:3,updated:Date.now(),stage:g.stage,elapsed:g.elapsed,
       taken:g.taken,tank:g.tank,read:g.read,heard:g.heard,cans:g.cans,found:g.found,
       extras:g.extras,puzzles:g.puzzles,oxygen:g.oxygen,first:g.first,
-      lightMode:g.lightMode,aimReady:g.aimReady,
+      health:g.health,failure:g.failure,exitSpeed:g.exitSpeed,
+      maintenance:g.maintenance,lamps:g.lamps,aimReady:g.aimReady,
       position:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,body:p.body},
       car:{x:r.x,z:r.z,yaw:r.yaw},drive:g.drive,room:g.indoor?.id,
       gates:depots.map(s=>s.gate),
@@ -59,7 +61,10 @@ export function saveBank(){
     Object.assign(g,{
       stage:v.stage,elapsed:clamp(v.elapsed,0,1e9,0),taken:identifiers(v.taken),read:identifiers(v.read),heard:identifiers(v.heard),
       found:identifiers(v.found),extras:v.extras||{},puzzles:v.puzzles||{},cans:clamp(v.cans,0,2,2),
-      tank:!!v.tank,aimReady:!!v.aimReady,lightMode:clamp(v.lightMode,0,2,0),first:!!v.first,
+      tank:!!v.tank,aimReady:!!v.aimReady,health:clamp(v.health,0,100,100),failure:v.failure==='fall'?'fall':'oxygen',exitSpeed:clamp(v.exitSpeed,0,11,0),
+      maintenance:identifiers(v.maintenance).filter(station),
+      lamps:Object.fromEntries(stations.filter(s=>validLamp(v.lamps?.[s.id])).map(s=>[s.id,v.lamps[s.id]])),
+      first:!!v.first,
       oxygen:clamp(v.oxygen,0,100,100),active:true
     })
     if(v.legacy){
@@ -84,6 +89,9 @@ export function saveBank(){
       Object.assign(p,{x:iceSite.x+breach.x,z:iceSite.z+(c.enter?breach.outside:breach.inside),yaw,body:yaw})
       g.cycling=null
     }else if(c&&station(c.s))g.cycling={...c,s:station(c.s)}
+    if(g.indoor===iceSite)restoreBreach(p)
+    // Players already inside a pre-bulkhead save can leave either way.
+    if(!Array.isArray(v.maintenance)&&g.indoor&&!g.cycling)g.maintenance.push(g.indoor.id)
     if(Math.abs(r.x-iceSite.x-breach.x)<4&&Math.abs(r.z-iceSite.z)<11&&!driveable(r.x,r.z)){
       Object.assign(r,{x:iceSite.x,z:iceSite.z+13,yaw:0})
       if(g.drive)Object.assign(p,r)

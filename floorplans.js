@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {panelAt} from './bulkheads.js';
 
 const PI=Math.PI, L=PI/2, R=-L;
 // Traversable rectangles are already inset for an EVA suit. Machine positions
@@ -7,23 +8,23 @@ export const plans={
   relay:{
     rooms:[[-1.98,1.98,-7,-.76],[-10.14,10.14,-9.65,-5.4],
       [-10.14,-4.35,-22.6,-5.4],[4.35,10.14,-22.6,-5.4],[-10.14,10.14,-22.6,-18.35]],
-    devices:{tank:[-10.8,-11.5,L],journal:[0,-23.3,0],terminal:[10.8,-14,R],lights:[-2.42,-2.48,L]},
+    devices:{tank:[-10.8,-11.5,L],journal:[0,-23.3,0],terminal:[10.8,-14,R],lights:panelAt('relay')},
     lamps:[[0,3.6,-2.9],[0,3.7,-7.5],[-7.7,3.6,-12.6],[7.7,3.6,-14],[0,3.6,-20.5],[-7,3.7,-20]]
   },
   control:{
     rooms:[[-3.38,3.38,-6,-.76],[-8.05,8.05,-10,-4.85],[-15.5,13.75,-17.68,-8.8]],
-    devices:{tank:[14.4,-13.35,R],journal:[-9.75,-18.3,0],terminal:[0,-18.3,0],lights:[3.93,-2.05,R]},
+    devices:{tank:[14.4,-13.35,R],journal:[-9.75,-18.3,0],terminal:[0,-18.3,0],lights:panelAt('control')},
     lamps:[[0,3.55,-2.6],[0,3.8,-8.2],[-11.4,3.68,-13.65],[11.4,3.74,-13.65],[0,3.64,-15.57],[6,3.5,-10]]
   },
   ice:{
     rooms:[[-2.03,2.03,-7.5,-.76],[-2.03,8.64,-10,-4.92],[4.17,8.64,-20.6,-5],
       [-8.64,8.64,-21.1,-17.92],[-8.64,.55,-26.65,-17.92]],
-    devices:{tank:[9.35,-8.45,R],journal:[-9.35,-20.4,L],terminal:[-4.65,-27.35,0],lights:[2.55,-2.17,R]},
+    devices:{tank:[9.35,-8.45,R],journal:[-9.35,-20.4,L],terminal:[-4.65,-27.35,0],lights:panelAt('ice')},
     lamps:[[0,3.44,-3.45],[6.3,3.85,-7.47],[6.1,3.67,-14.03],[5,3.7,-19.25],[-6.59,3.6,-20.2],[-4.43,3.81,-25.2]]
   },
   clock:{
     rooms:[[-3.85,3.85,-8,-.76],[-6.77,6.77,-12.11,-5.89],[-4.32,4.32,-14.7,-10.5]],
-    devices:{tank:[0,-15.4,0],journal:[7.45,-9,R],terminal:[-7.45,-9,L],lights:[4.58,-2.5,R]},
+    devices:{tank:[0,-15.4,0],journal:[7.45,-9,R],terminal:[-7.45,-9,L],lights:panelAt('clock')},
     lamps:[[0,3.41,-3.5],[-4.91,3.56,-8.95],[4.91,3.56,-8.95],[0,3.56,-13.1],[0,3.83,-9]]
   }
 };
@@ -293,11 +294,6 @@ export function makeLayout(type){
       panel('halo',1.52*s,4.1,-.362,.584,1.19,rotation(0,PI),fire);
     }
   }else panel('exit',0,4.06,-.326,2.65,.655,rotation(0,PI),white,true);
-  const [lx,lz,ly]=devices.lights;
-  roll(lx,lz,ly,()=>{
-    box(0,1.6,-.558,1.421,1.526,.48,steel);
-    lamp(0,2.38,-.346,1.269,.033,.079,light);
-  });
   function board(x,y,z,yaw,w,key='welcome',h=w/6){
     roll(x,z,yaw,()=>{
       box(0,y,0,w+.18,h+.19,.169,gun);
@@ -324,7 +320,7 @@ export function makeLayout(type){
   }
   function sign(x,z,yaw,span){
     gantry(x,z,yaw,span);
-    board(x,4.089,z,yaw,Math.min(4.66,span*1.49));
+    board(x,4.089,z+.183,yaw,Math.min(4.66,span*1.49));
   }
   function pipeBank(x,z,span,dir){
     roll(x,z,dir,()=>{

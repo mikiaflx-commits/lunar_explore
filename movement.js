@@ -1,11 +1,12 @@
 import {t,isEN} from './locale.js'
 import {player as p,rover as r,stations,range,heading,clamp,delta,resetPitch} from './world.js'
-import {insideDeck,deckRoute,deckFor} from './deck.js'
+import {exitDamage,roomGoal} from './systems.js'
+import {insideDeck,deckRoute,deckFor,canUse,canReach} from './deck.js'
 import {free,atGate,tickGates,getRoute} from './drive.js'
-import {driveable,yard,radius,iceSite,breach,inBreach} from './sites.js'
+import {driveable,yard,radius,iceSite,breach,inBreach,breachRoute} from './sites.js'
 import {lockControl,lockSpace} from './airlock.js'
 const PI=Math.PI
-export function movement(g,sound,toast){
+export function movement(g,sound,toast,onDismount){
   const keys=new Set(),stick={x:0,z:0},lock=lockControl(g,p,sound,toast)
   let jumpSpeed=0,arrival
   function release(){keys.clear();stick.x=stick.z=0;document.querySelector('#stick i').style.transform='none'}
@@ -15,8 +16,11 @@ export function movement(g,sound,toast){
     for(const d of [2.35,3.1,4.2,5])for(const a of [PI/2,-PI/2,PI,0,PI*.75,-PI*.75,PI*.25,-PI*.25]){
       const x=r.x+d*Math.sin(r.yaw+a),z=r.z-d*Math.cos(r.yaw+a)
       if(!free(x,z)||yard(x,z)!==yard(r.x,r.z))continue
+      const velocity=Math.abs(g.speed)
       stop();p.x=x;p.z=z;p.body=p.yaw;g.drive=false
-      sound('door');toast('');return
+      sound('door');toast('')
+      if(velocity>0)onDismount?.(velocity)
+      return
     }
     toast(t('空间不足，请将车开到开阔处。','No room to dismount. Drive into the open.'))
   }
@@ -29,45 +33,60 @@ export function movement(g,sound,toast){
     if(g.cycling||!g.indoor&&!stations[g.stage]&&id!=='passage')return
     if(g.drive&&atGate(p.x,p.z)){toast(t('请手动驶离门区，再使用辅助驾驶。','Drive clear of the gate before using autopilot.'));return}
     stop()
-    arrival=g.indoor?deckRoute(p,g.indoor,id||(g.indoor===stations[g.stage]?'terminal':'out')):getRoute(g,id==='passage'?iceSite:undefined)
+    if(g.indoor){
+      const dest=id||roomGoal(g.indoor,stations[g.stage])
+      if(!canReach(g.indoor,p,dest)){toast(t('屏蔽门已锁闭','Bulkhead sealed'));return}
+      arrival=deckRoute(p,g.indoor,dest)
+    }else arrival=getRoute(g,id==='passage'?iceSite:undefined)
     if(!arrival?.points.length){toast(t('路线受阻，请先移到空地。步行时可按 R 召回车辆。','Path blocked. Move into the open or press R on foot to recall the rover.'));return}
     g.path=arrival.points
     toast((g.drive?t('辅助驾驶','Autopilot'):t('步行引导','Guidance'))+t('已开启　·　方向键、WASD 或左键取消',' on · Use arrows, WASD or click to stop'),2)
   }
-  function leavePassage(){
+  function traverse(enter){
     stop()
-    const x=iceSite.x+breach.x
-    // Guide through the gallery on foot. Any movement key cancels as usual.
-    const points=[{x,z:iceSite.z+breach.outside}]
-    if(p.z<iceSite.z-4.95)points.unshift({x,z:iceSite.z-5.42})
-    arrival={points,yaw:PI,exiting:true}
-    g.path=points
+    arrival=breachRoute(p,enter)
+    g.path=arrival.points.length?arrival.points:null
+  }
+  function passage(enter){
+    return {label:enter?t('穿过检修通道','Cross service passage'):t('沿检修通道走出','Exit via passage'),do:()=>traverse(enter)}
   }
   function getAction(){
     if(g.cycling)return lock.action()
     if(g.path)return {label:t('停止引导','Stop guidance'),do:stop}
-    if(g.drive)return {label:atGate(p.x,p.z)?t('门区禁止下车','Stay aboard at gate'):t('下车','Exit rover'),do:getOff}
+    if(g.drive){
+      const loss=exitDamage(g.speed)
+      const risk=!loss?'':loss>=g.health?t(' · 致命',' · Fatal'):'  −'+loss+' HP'
+      return {label:atGate(p.x,p.z)?t('门区禁止下车','Stay aboard at gate'):t('下车','Exit rover')+risk,do:getOff}
+    }
     if(g.indoor){
       const s=g.indoor
       let closest=Infinity,target=null
       for(const [id,b] of Object.entries(deckFor(s))){
         const d=range(p,{x:s.x+b.x,z:s.z+b.z})
-        if(d<b.reach&&d<closest){closest=d;target=id}
+        if(d<closest&&canUse(s,p,id)){closest=d;target=id}
       }
       if(s===iceSite){
-        if(Math.abs(p.x-s.x-breach.x)<.94&&p.z-s.z>=-6.68&&Math.cos(p.yaw)<-.28)
-          return {label:t('沿检修通道走出','Walk out through passage'),do:leavePassage}
+        const z=p.z-s.z
+        if(inBreach(p.x,p.z)&&z> -5.4)return passage(stations[g.stage]===s)
+        if(Math.abs(p.x-s.x-breach.x)<.94&&z>=-6.68&&z<=-4.92&&Math.cos(p.yaw)<-.28)return passage(false)
         if(target==='out')return null
         if(p.z>s.z-2.5&&Math.abs(p.x-s.x)<1.22)
           return {label:t('气闸锁死 · 引导至检修通道','Lock sealed · Guide to passage'),do:()=>guide('out')}
       }
       if(target==='terminal'){
-        if(stations.indexOf(s)<g.stage)return null
+        if(s.repaired)return {label:t('照明控制','Lighting'),device:'lights'}
+        if(!s.maintenance)return null
         return {label:t('操作','Use ')+s.name+t('终端',' console'),terminal:s}
       }
+      if(target==='lights')return {label:s.repaired?t('照明控制','Lighting'):t('屏蔽门终端','Bulkhead terminal'),device:'lights'}
       if(target==='out')return {label:t('开启内门 · 离开','Open inner door · Exit ')+s.name,do:()=>lock.start(s,false)}
       if(target)return {label:deckFor(s)[target].label,device:target}
     }else{
+      const dz=p.z-iceSite.z
+      const nearCar=range(p,r)<3.95&&yard(p.x,p.z)===yard(r.x,r.z)
+      // In the shared apron, face the opening to re-enter or the rover to board.
+      if(nearCar&&Math.abs(delta(heading(p,r),p.yaw))<Math.PI/3)return {label:t('驾驶月球车','Board rover'),do:board}
+      if(dz>=breach.lip&&dz<2.65&&Math.abs(p.x-iceSite.x-breach.x)<1.06)return passage(true)
       for(const s of stations){
         const dz=p.z-s.z
         if(s===iceSite){
@@ -77,12 +96,12 @@ export function movement(g,sound,toast){
         }
         if(dz>=4.1&&dz<7.1&&Math.abs(p.x-s.x)<2.93)return {label:t('开启外门 · 进入','Open outer door · Enter ')+s.name,do:()=>lock.start(s,true)}
       }
-      if(range(p,r)<3.95&&yard(p.x,p.z)===yard(r.x,r.z))return {label:t('驾驶月球车','Board rover'),do:board}
+      if(nearCar)return {label:t('驾驶月球车','Board rover'),do:board}
     }
     return null
   }
   function follow(dt){
-    const b=g.path[0],dist=range(p,b),speed=g.indoor?2.9:g.drive?11:5.6
+    const b=g.path[0],dist=range(p,b),speed=g.indoor||arrival.entering||arrival.exiting?3.1:g.drive?11:5.6
     if(dist>.001){
       const h=heading(p,b),q=Math.min(1,speed*dt/dist)
       const x=p.x+(b.x-p.x)*q,z=p.z+(b.z-p.z)*q
@@ -99,9 +118,9 @@ export function movement(g,sound,toast){
       stop();p.yaw=p.body=arrival.yaw
       if(g.drive)r.yaw=arrival.yaw
       p.pitch=resetPitch;sound('enter')
-      if(arrival.passage){toast(t('气闸锁死 · 按住 W 直接穿过检修通道。','Airlock sealed. Hold W to walk through the passage.'),4);return}
-      if(arrival.exiting)return
-      if(g.indoor===iceSite&&Math.abs(p.z-iceSite.z-breach.inside)<.01&&Math.abs(p.x-iceSite.x-breach.x)<.01){toast(t('按住 W 直接走出 · 无需调压','Hold W to walk out · No pressure cycle'),2.5);return}
+      if(arrival.passage){toast(t('通道塌方 · 沿橙色箭头绕行，或按 E','Cave-in · Follow the amber arrows or press E'),3);return}
+      if(arrival.exiting||arrival.entering)return
+      if(g.indoor===iceSite&&Math.abs(p.z-iceSite.z-breach.inside)<.01&&Math.abs(p.x-iceSite.x-breach.x)<.01){toast('',0);return}
       toast(arrival.gate?t('车载除尘联锁已响应　·　按住 W 穿过南门，用空格刹车。','Decontamination link ready. Hold W through the gate. Space to brake.'):g.drive?t('已到停车区　·　点击左键下车','Parked · Click to dismount'):t('已到达　·　左键或 E 交互','Arrived · Click or press E'),3)
     }
   }

@@ -48,6 +48,7 @@ export function travelGoal(g,dest=stations[g.stage]){
 export function assistName(g){
   const goal=travelGoal(g)
   if(g.cycling)return t('返回气闸','Back to airlock')
+  if(g.indoor===stations[g.stage]&&g.indoor?.maintenance===false)return t('引导至屏蔽门','Guide to bulkhead')
   if(g.indoor)return g.indoor===stations[g.stage]?t('引导至终端','Guide to console'):t('引导至出口','Guide to exit')
   if(goal?.car)return t('引导至月球车','Guide to rover')
   if(g.drive)return goal?.gate?t('辅助驾驶至门前','Drive to gate'):t('辅助驾驶至停车区','Drive to parking')

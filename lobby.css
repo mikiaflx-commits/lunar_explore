@@ -159,3 +159,24 @@
  #panel.pausePanel .guide{gap:7px 11px}
 }
 @media(max-width:520px){.galleryFoot .btn{min-width:0;padding:6px 9px}}
+
+/* Radio text can use a different language from the interface. */
+.lobbyPreferences,.captionSettings{display:flex;align-items:center}
+.lobbyPreferences{position:relative;gap:clamp(14px,2vw,32px)}
+.captionSettings{gap:2px;font-size:13px;color:#bdd0df;white-space:nowrap}
+.captionSettings span{margin-right:10px}
+.captionSettings button{padding:7px 12px;font-size:13px;line-height:1.2;color:#abc3d4;border-radius:2px}
+.captionSettings button[aria-pressed=true]{color:#bdf5ff;background:#1c3949;box-shadow:inset 0 -2px var(--ice)}
+.captionSettings button:hover{background:#2e5064;color:white}
+#lobby .captionSettings{background:#060f1bd9;border:1px solid #ffffff42;border-radius:4px;padding:4px 4px 4px 14px}
+#panel .captionSettings{margin:9px 0}
+#panel .captionSettings span{margin-right:auto}
+#panel .captionSettings button{min-width:16%;background-color:#11293b}
+@media(max-width:900px),(max-aspect-ratio:1/1){
+ #lobby .captionSettings{position:absolute;top:calc(100% + 9px);right:0}
+ .captionSettings,.captionSettings button{font-size:12px}
+ .captionSettings button{padding:6px 8px}
+}
+@media(max-aspect-ratio:1/1),(max-width:720px){
+ #lobby header{margin-bottom:44px}
+}

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="./puzzle.css">
 <link rel="stylesheet" href="./lobby.css">
+<link rel="stylesheet" href="./captions.css">
 </head>
 <body>
 <svg id="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -33,6 +34,7 @@
 <main id="game">
 <canvas id="world" tabindex="0" data-zh-label="月面探索游戏，使用 WASD 移动，鼠标转向，左键交互，按 H 查看求助" data-en-label="Lunar Echo. WASD to move, mouse to look, click to interact, H for help." aria-label="月面探索游戏，使用 WASD 移动，鼠标转向，左键交互，按 H 查看求助"></canvas>
 <div class="shade"></div>
+<div id="injury" aria-hidden="true"></div>
 <div class="hud" id="hud">
 <header class="brand"><svg><use href="#orbit"/></svg><div><span data-zh="月面回声" data-en="LUNAR ECHO">月面回声</span><small data-zh="LUNAR ECHO" data-en="EVA  /  07">LUNAR ECHO</small></div></header>
 <div class="topRight">
@@ -58,6 +60,7 @@
 <div class="round"><svg><use href="#suit"/></svg></div>
 <div class="vitals"><span id="o2Time"></span>
 <div class="vitalHead"><span><span data-zh="宇航服" data-en="Suit">宇航服</span></span><small><i></i><span id="suitLabel">正常</span></small></div>
+<div class="vitalOxy life"><b>HP</b><div class="line"><i id="healthBar"></i></div><span id="health">100<small>%</small></span></div>
 <div class="vitalOxy"><b>O₂</b><div class="line"><i id="oxygenBar"></i></div><span id="oxygen">100<small>%</small></span></div>
 </div>
 </div>

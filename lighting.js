@@ -93,8 +93,10 @@ export function surfaceFinish(material){
   }
   return material
 }
-export const presets=['标准照明','检修白光','应急红光']
-presets.forEach((zh,i)=>Object.defineProperty(presets,i,{get:()=>t(zh,['Standard','Inspection','Emergency'][i])}))
+export const lampColors=['#90dbfa','#f8fbff','#ff432d','#55caff','#ffaf48','#54ffa7','#bb8bff']
+export const presets=['标准照明','检修白光','应急红光','冰蓝','琥珀','薄荷绿','星云紫']
+presets.forEach((zh,i)=>Object.defineProperty(presets,i,{get:()=>t(zh,['Standard','Inspection','Emergency','Ice blue','Amber','Mint','Violet'][i])}))
+export const lightColor=mode=>lampColors[mode]||(/^#[0-9a-f]{6}$/i.test(mode)?mode:lampColors[0])
 export function makePanel(){
   const g=new T.Group()
   g.position.set(2.36,1.62,-6.05)
@@ -142,19 +144,23 @@ export function makePanel(){
   }
   const coating=surfaceFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.41}))
   g.add(new T.Mesh(mergeGeometries(pieces),coating),new T.Mesh(mergeGeometries(diodes),lamp))
-  let prev=-1,lang
-  g.userData.setMode=mode=>{
-    if(prev===mode&&lang===isEN())return
-    lang=isEN()
-    prev=mode
-    const ink=['#70edff','#e6f7fe','#ff754d'][mode]
+  let prev
+  g.userData.setMode=(mode,open=true,repaired=true)=>{
+    const key=[mode,open,repaired,isEN()].join('/')
+    if(prev===key)return
+    prev=key
+    const ink=lightColor(mode)
     lamp.color.set(ink)
     c.fillStyle='#051727';c.fillRect(0,0,640,420)
-    c.fillStyle=ink;c.font='bold 28px monospace';c.fillText('CABIN   /   LIGHTING     •    LOCAL',32,50)
+    c.fillStyle=repaired?'#7cd5ee':open?'#befbff':'#ff7967'
+    c.font='bold 28px monospace';c.fillText('BULKHEAD    /    '+(open?'HATCH OPEN':'SEALED'),32,50)
     c.fillRect(32,75,575,4)
-    c.font='bold 80px sans-serif';c.fillStyle='white';c.fillText(t('照明控制','LIGHTING'),32,191)
-    c.fillStyle=ink;c.font='bold 40px sans-serif';c.fillText(presets[mode],36,275)
-    for(let i=0;i<16;i++){c.fillStyle=i<([11,16,6][mode])?ink:'#153448';c.fillRect(36+i*36,323,27,44)}
+    c.font='bold 75px sans-serif';c.fillStyle='white'
+    c.fillText(repaired?t('照明控制','LIGHTING'):open?t('侧门已开','HATCH OPEN'):t('屏蔽门终端','BULKHEAD'),32,191,572)
+    c.fillStyle='#c2e5ee';c.font='bold 40px sans-serif'
+    const state=open?t('维修模式','Maintenance mode'):t('进入维修模式','Enter maintenance mode')
+    c.fillText(repaired?(presets[mode]||String(mode).toUpperCase()):state,36,275,568)
+    for(let i=0;i<16;i++){c.fillStyle=i<([11,16,6][mode]??16)?ink:'#153448';c.fillRect(36+i*36,323,27,44)}
     map.needsUpdate=true
   }
   g.userData.setMode(0)
@@ -181,8 +187,8 @@ export function cabinLighting(scene){
       if(!o.visible)continue
       const [x,y,z]=list[i]
       o.position.set(station.x+x,y,station.z+z)
-      o.intensity=(i<2?16:26)*[.75,1.56,1.12][mode]
-      o.color.set(mode===2?0xff5128:mode===1?0xf0fbff:(palette[station.type]||palette.power)[i]||0xc4e6ff)
+      o.intensity=(i<2?16:26)*([.75,1.38,1.56][mode]??1.27)
+      o.color.set(mode?lightColor(mode):(palette[station.type]||palette.power)[i]||0xc4e6ff)
     }
   }
 }

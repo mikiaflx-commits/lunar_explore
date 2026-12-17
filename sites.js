@@ -12,8 +12,67 @@ export const stations=[
 // Keep this in station-local metres, including the overlap with the yard.
 export const iceSite=stations.find(s=>s.type==='ice')
 export const breach={x:6.4,half:.94,lip:1,inside:-6.3,outside:1.7}
-export const inBreach=(x,z,cam=false)=>Math.abs(x-iceSite.x-breach.x)<breach.half+(cam?.13:0)&&
-  z-iceSite.z>=-5.95&&z-iceSite.z<=breach.lip+.1
+// The collapsed cable tray blocks the old straight line. These are suit-centre
+// bounds, inset from the steel liner. Each elbow belongs to both adjoining legs.
+export const breachRooms=[
+  [5.46,7.34,-1.11,1.1],
+  [5.46,10.42,-1.11,-.43],
+  [9.18,10.42,-3.43,-.43],
+  [5.46,10.42,-3.43,-2.89],
+  [5.46,7.34,-5.95,-2.89]
+]
+export const breachPath=[[6.4,1.7],[6.4,-.74],[9.8,-.74],[9.8,-3.26],[6.4,-3.26],[6.4,-6.3]]
+const contains=(room,x,z,pad=.0001)=>x>=room[0]-pad&&x<=room[1]+pad&&z>=room[2]-pad&&z<=room[3]+pad
+export const inBreach=(x,z,cam=false)=>breachRooms.some(r=>contains(r,x-iceSite.x,z-iceSite.z,cam?.13:.0001))
+
+// Rejoin the centreline from either end or anywhere along the detour after
+// cancelling guidance. Only join an elbow in the same convex walking area.
+export function breachRoute(p,enter=true){
+  const x=p.x-iceSite.x,z=p.z-iceSite.z
+  const points=[],leg=enter?1:-1
+  const add=([u,v])=>points.push({x:iceSite.x+u,z:iceSite.z+v})
+  let i=enter?0:breachRooms.length-1
+  while(breachRooms[i]&&!contains(breachRooms[i],x,z))i+=leg
+  if(!breachRooms[i]){
+    if(enter&&z>=breach.lip){
+      add([breach.x,Math.max(z,breach.lip+.06)])
+      i=0
+    }else if(!enter&&z<=-4.92){
+      add([breach.x,-5.66])
+      i=breachRooms.length-1
+    }
+  }
+  for(;breachRooms[i];i+=leg)add(breachPath[enter?i+1:i])
+  return {points,yaw:enter?0:Math.PI,entering:enter,exiting:!enter}
+}
+
+// A v1.1 save may be in the newly collapsed section. Move only those
+// positions to the closest clear side and face the visible detour.
+export function restoreBreach(p){
+  const x=p.x-iceSite.x,z=p.z-iceSite.z
+  if(Math.abs(x-breach.x)>breach.half+.001||z< -4||z>0||inBreach(p.x,p.z))return
+  p.z=iceSite.z+(z>=-2?-.74:-3.26)
+  p.yaw=p.body=Math.PI/2
+}
+
+export function drawBreach(c,scale,small){
+  c.save()
+  c.lineWidth=small?4:3
+  c.lineJoin=c.lineCap='round'
+  c.strokeStyle='#69ffdb'
+  c.beginPath()
+  for(const [x,z] of breachPath)c.lineTo(x*scale,z*scale)
+  c.stroke()
+  c.fillStyle='#421f21'
+  c.fillRect(5.44*scale,-2.65*scale,3.36*scale,1.3*scale)
+  c.lineWidth=small?2:1.5
+  c.strokeStyle='#ff8158'
+  for(let i=0;i<5;i++){
+    const x=5.58+i*.61
+    c.beginPath();c.moveTo(x*scale,-1.56*scale);c.lineTo((x+.46)*scale,-2.45*scale);c.stroke()
+  }
+  c.restore()
+}
 export const radius=365
 export const depots=stations.filter(s=>s.remote)
 export const yard=(x,z)=>depots.find(s=>Math.abs(x-s.x)<33&&z-s.z> -43&&z-s.z<31)

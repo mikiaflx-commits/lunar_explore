@@ -1,24 +1,102 @@
 {
-  "intro0": ["earth", "Far Horizon Seven, do you copy? Lin's outside. Crew, sound off."],
-  "intro1": ["lin", "A moonquake. Earth went silent. Six heartbeats vanished at once."],
-  "intro2": ["song", "Oxygen offline. Airlock jammed. No rovers left the yard."],
-  "intro3": ["lin", "Three clocks. Three different times. And those six knocks again."],
-  "intro4": ["lin", "Lin Yao here. The base is empty. Who's still drawing power?"],
-  "call": ["lin", "Tranquility, this is Seven. If you can hear me, just key your mic."],
-  "rover": ["lin", "The seat's still warm. Someone was just here."],
-  "power": ["lin", "I can hear the pumps through my boots. Where is everybody?"],
-  "relay": ["lin", "That's my own voice coming back. I'm going to cut the feed."],
-  "ice": ["lin", "There's ice on the inside of the hatch. Even the dust is frozen."],
-  "clock": ["lin", "I set this clock myself. Yesterday."],
-  "control": ["lin", "Control, this is Seven. Can you hear me now?"],
-  "answer": ["earth", "Seven, we have a carrier. Your voice is breaking up. Say again."],
-  "logPower": ["xu", "Lin, you left your flask again. I put it in the return locker. It'll still be hot when you get back."],
-  "logRelay": ["lin", "I pressed my glove against the hull. One tap. Then two. I switched the radio off. I could still feel it."],
-  "logIce": ["song", "Stop the drill. Send all the coolant to the pods. The isolation light is on. Zhou, count them again."],
-  "logClock": ["zhou", "You can fool an ear with a recording. Try tapping a rhythm you just made up. See if it comes back."],
-  "logControl": ["earth", "Your daughter asked if the sun ever comes up on the moon. I told her it does. It just takes a little longer."],
-  "saved": ["earth", "Far Horizon Seven, we have all six. Lin, are you safe? We're still counting to seven."],
-  "reply": ["lin", "Seven's here. I'm coming home."],
-  "last": ["lin", "Wait. That last knock... that wasn't me."],
-  "letter": ["child", "Mum, I put seven stars on our window. I turned the light on too. Can you see us from up there?"]
+  "intro0": ["earth",
+    ["Far Horizon Seven, radio check.", "远舟七号，试一下通话。"],
+    ["Lin's outside. Who's on comms?", "林遥在舱外。谁在值守？"]
+  ],
+  "intro1": ["xu",
+    ["Hang on. Is that a quake?", "等等。是月震吗？"],
+    ["I've lost six suit feeds.", "六套宇航服的信号都没了。"]
+  ],
+  "intro2": ["song",
+    ["The airlock's jammed.", "气闸卡死了。"],
+    ["We're losing pressure in here!", "我们这儿正在失压！"]
+  ],
+  "intro3": ["zhou",
+    ["None of the clocks agree.", "几台钟的读数都不一样。"],
+    ["Listen. There it is again.", "听。那声音又来了。"]
+  ],
+  "intro4": ["earth",
+    ["Lin, if you get this...", "林遥，如果你能收到……"],
+    ["We're still listening.", "我们一直在听。"]
+  ],
+  "call": ["earth",
+    ["Tranquility, this is Earth.", "静海基地，这里是地球。"],
+    ["We're transmitting blind.", "我们正在单向呼叫。"],
+    ["Lin, do you read?", "林遥，听得到吗？"]
+  ],
+  "rover": ["xu",
+    ["Lin, I left your gloves on the seat.", "林遥，手套给你放座位上了。"],
+    ["The good pair.", "是你喜欢的那副。"]
+  ],
+  "power": ["xu",
+    ["I just shut the pumps down.", "我刚把泵都关了。"],
+    ["Why's the meter still climbing?", "电表怎么还在往上涨？"]
+  ],
+  "relay": ["zhou",
+    ["Kill the mic a second.", "把话筒关一下。"],
+    ["Can you hear that?", "听到那个声音了吗？"],
+    ["It's coming through the floor.", "是从地板底下传来的。"]
+  ],
+  "ice": ["song",
+    ["There's frost inside my visor.", "我的面罩里面结霜了。"],
+    ["I can't see your hand signals.", "我看不清你的手势。"]
+  ],
+  "clock": ["zhou",
+    ["You hear all that ticking?", "听到这些嘀嗒声了吗？"],
+    ["It used to sound like one clock.", "以前听着就像只有一台钟。"]
+  ],
+  "control": ["song",
+    ["I'm getting something.", "我收到一点信号。"],
+    ["Can we clear the channel?", "能把频道空出来吗？"]
+  ],
+  "answer": ["earth",
+    ["Seven, we've got your carrier.", "七号，收到你们的载波了。"],
+    ["Still no voice.", "还是听不到人声。"]
+  ],
+  "logPower": ["xu",
+    ["Lin, you left your flask again.", "林遥，你又把保温杯落下了。"],
+    ["I put it in the return locker.", "我给你放回收柜里了。"],
+    ["It'll still be warm when you get back.", "等你回来，应该还是热的。"]
+  ],
+  "logRelay": ["zhou",
+    ["Hold on. Put your hand on the wall.", "等等，把手放在舱壁上。"],
+    ["There. Twice. You feel it too?", "来了。两下。你也感觉到了？"],
+    ["But the radio's off.", "可无线电明明关了。"]
+  ],
+  "logIce": ["song",
+    ["Stop the drills!", "停下钻机！"],
+    ["Get the coolant to the pods.", "把冷却液送去低温舱。"],
+    ["The isolation light's on.", "隔离灯亮了。"],
+    ["Zhou, count the people behind you.", "周祺，数一数你身后的人。"]
+  ],
+  "logClock": ["zhou",
+    ["A recording can fool your ears.", "录音可以骗过你的耳朵。"],
+    ["So, make up a rhythm.", "试着临时编一段节奏。"],
+    ["Tap it out. See what comes back.", "敲出来，听听会传回什么。"]
+  ],
+  "logControl": ["earth",
+    ["Lin, your daughter asked me something.", "林遥，你女儿问了我一个问题。"],
+    ["Does the sun ever come up on the Moon?", "月亮上也有天亮的时候吗？"],
+    ["I told her it does.", "我说有啊。"],
+    ["It just takes a little longer.", "只是要多等一会儿。"]
+  ],
+  "saved": ["earth",
+    ["Far Horizon Seven, we've got all six.", "远舟七号，六个人都找到了。"],
+    ["Lin, tell me you're safe too.", "林遥，你也报个平安吧。"],
+    ["We're still counting to seven.", "我们一直数到第七个。"]
+  ],
+  "reply": ["earth",
+    ["There you are.", "听到你了。"],
+    ["All seven.", "七个人都在。"]
+  ],
+  "last": ["earth",
+    ["Lin?", "林遥？"],
+    ["Who made that last knock?", "最后那一下，是谁敲的？"]
+  ],
+  "letter": ["child",
+    ["Mum, I put seven stars on our window.", "妈妈，我在窗户上贴了七颗星。"],
+    ["Dad says they're too small to see from the Moon.", "爸爸说，从月亮上看不到这么小的东西。"],
+    ["I turned the light on too.", "我把灯也打开了。"],
+    ["Try looking again.", "你再找找。"]
+  ]
 }

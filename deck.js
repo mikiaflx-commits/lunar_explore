@@ -1,10 +1,13 @@
 import {t,isEN} from './locale.js'
 import {plans} from './floorplans.js'
-import {route,clipSegment,breach} from './sites.js'
+import {route,clipSegment,breach,breachRooms,drawBreach} from './sites.js'
+import {bulkheads,panelAt,shieldMargin,suitMargin} from './bulkheads.js'
+export {bulkheads}
+const [lightX,lightZ]=panelAt('power')
 // Local interaction and stopping positions share the floor plan used for collision.
 export const deck={
   out:{get label(){return t('气闸出口','Airlock')},x:0,z:0,at:[0,-1.7,Math.PI],reach:3.05},
-  lights:{get label(){return t('照明控制','Lighting')},x:2.54,z:-6.05,at:[1.15,-6.05,Math.PI/2],reach:2.05},
+  lights:{get label(){return t('屏蔽门终端','Bulkhead')},x:lightX,z:lightZ,at:[lightX,lightZ+1.3,0],reach:2.05},
   tank:{get label(){return t('氧气补给','Oxygen')},x:-8.27,z:-16,at:[-6.25,-16,-Math.PI/2],reach:3.45},
   journal:{get label(){return t('基地日志','Crew log')},x:8.27,z:-16,at:[6.25,-16,Math.PI/2],reach:3.45},
   terminal:{get label(){return t('主控终端','Console')},x:0,z:-20.5,at:[0,-18.42,0],reach:3.7}
@@ -12,20 +15,39 @@ export const deck={
 
 const power={rooms:[[-2.17,2.17,-12.5,-.76],[-7.76,7.76,-19.9,-10.78]]}
 const epsilon=.0001
-const icePlan={...plans.ice,rooms:[...plans.ice.rooms,
-  [breach.x-breach.half,breach.x+breach.half,-5.95,breach.lip+.1]]}
-export const planFor=s=>s.type==='ice'?icePlan:plans[s.type]||power
+// Split each suit-centre rectangle at the actual wall, then add one narrow
+// connecting room through the open leaf. Walking, guidance, cameras and maps
+// share these exact rectangles. The two larger rooms overlap the threshold.
+function partition(type){
+  const base=plans[type]||power
+  const {x,z,half}=bulkheads[type],front=[],rear=[],pass=[]
+  const north=z-shieldMargin,south=z+shieldMargin
+  const rooms=type==='ice'?[...base.rooms,...breachRooms]:base.rooms
+  for(const [l,r,a,b] of rooms){
+    if(b>south)front.push([l,r,Math.max(south,a),b])
+    if(a<north)rear.push([l,r,a,Math.min(north,b)])
+    const lo=Math.max(l,x-half+suitMargin),hi=Math.min(r,x+half-suitMargin)
+    if(lo<hi&&a<south&&b>north)pass.push([lo,hi,Math.max(a,north-.26),Math.min(b,south+.26)])
+  }
+  return {locked:{...base,rooms:[...front,...rear]},open:{...base,rooms:[...front,...rear,...pass]},front}
+}
+const sections=Object.fromEntries(Object.keys(bulkheads).map(key=>[key,partition(key)]))
+export function planFor(s){
+  const parts=sections[s.type]||sections.power
+  return s.maintenance===false?parts.locked:parts.open
+}
 export function deckFor(s){
-  if(!plans[s.type])return deck
-  if(s.deck&&s.deckEN===isEN())return s.deck
+  if(s.deck&&s.deckEN===isEN()&&s.deckRepaired===s.repaired)return s.deck
   s.deckEN=isEN()
-  const d={out:s.type==='ice'?{
+  s.deckRepaired=s.repaired
+  const d={...deck,out:s.type==='ice'?{
     label:t('检修通道','Service passage'),x:breach.x,z:-4,at:[breach.x,breach.inside,Math.PI],reach:2.72
   }:{...deck.out}}
-  for(const [key,[x,z,yaw]] of Object.entries(plans[s.type].devices)){
+  for(const [key,[x,z,yaw]] of Object.entries(plans[s.type]?.devices||{})){
     const offset=key==='lights'?1.3:2.08
     d[key]={...deck[key],x,z,at:[x+Math.sin(yaw)*offset,z+Math.cos(yaw)*offset,-yaw]}
   }
+  if(s.repaired)d.lights={...d.lights,label:t('照明控制','Lighting')}
   if(s.type==='ice')d.tank.label=t('应急氧瓶','Emergency O₂')
   return s.deck=d
 }
@@ -33,7 +55,37 @@ export function insideDeck(x,z,cam=false,s={}){
   const w=cam?.13:epsilon
   return planFor(s).rooms.some(([a,b,c,d])=>x>=a-w&&x<=b+w&&z>=c-w&&z<=d+w)
 }
+// All public helpers below take world positions, as does deckRoute.
+export function isBeyond(s,p){
+  return p.z-s.z<bulkheads[s.type].z
+}
+export function canReach(s,p,id){
+  const d=deckFor(s)[id]
+  return !!d&&(s.maintenance!==false||isBeyond(s,p)===(d.at[1]<bulkheads[s.type].z))
+}
+export function canUse(s,p,id){
+  const d=deckFor(s)[id],x=p.x-s.x,z=p.z-s.z
+  if(!d||Math.hypot(d.x-x,d.z-z)>=d.reach)return false
+  // The control panel and the oxygen cabinet face the foyer. Their reach
+  // radius must never allow operating them through the back of a shield.
+  if((d.z<bulkheads[s.type].z)!==isBeyond(s,p))return false
+  if(id==='lights'&&z<bulkheads[s.type].z+.4)return false
+  if(id==='out'&&s.type==='ice'&&z>breachRooms.at(-1)[3])return false
+  return true
+}
+export function safeDeckPosition(s,p){
+  const x=p.x-s.x,z=p.z-s.z
+  if(insideDeck(x,z,false,s)&&!(s.maintenance===false&&isBeyond(s,p)))return {x:p.x,z:p.z}
+  const rooms=s.maintenance===false?sections[s.type].front:planFor(s).rooms
+  let best,dist=Infinity
+  for(const [l,r,a,b] of rooms){
+    const u=Math.max(l+.02,Math.min(r-.02,x)),v=Math.max(a+.02,Math.min(b-.02,z)),d=Math.hypot(u-x,v-z)
+    if(d<dist){best={x:s.x+u,z:s.z+v};dist=d}
+  }
+  return best
+}
 export function deckRoute(pos,s,id){
+  if(!canReach(s,pos,id))return {points:[],yaw:pos.yaw||0}
   const [x,z,yaw]=deckFor(s)[id].at,waypoints=[]
   const rooms=planFor(s).rooms
   for(const [i,[a,b,c,d]] of rooms.entries()){
@@ -73,6 +125,12 @@ export function deckMap(canvas,s,p,goal,read,taken,small=false){
   for(let n=10;n<460;n+=20){c.moveTo(0,n);c.lineTo(460,n);c.moveTo(n,0);c.lineTo(n,460)}
   c.strokeStyle='#90cef61a';c.lineWidth=1;c.stroke()
   const rooms=planFor(s).rooms
+  const gate=bulkheads[s.type],locked=s.maintenance===false
+  if(!small){
+    c.fillStyle=locked?'#ff9484':'#74ffdb';c.font='bold 14px sans-serif'
+    c.textAlign='left';c.textBaseline='middle'
+    c.fillText(locked?t('×  屏蔽门锁闭','×  Shield sealed'):t('↕  侧门已开','↕  Side door open'),14,21)
+  }
   const D=-Math.min(...rooms.map(r=>r[2]))+2.2,span=Math.max(D+1,2*Math.max(...rooms.map(r=>Math.max(-r[0],r[1])))+3)
   const scale=(small?302:377)/span
   c.translate(230,230+(D-1)*scale/2)
@@ -86,6 +144,30 @@ export function deckMap(canvas,s,p,goal,read,taken,small=false){
     c.fillStyle=pass?'#15334a':'#89bbd4'
     c.fillRect(a*scale-pad,d*scale-pad,(b-a)*scale+pad*2,(e-d)*scale+pad*2)
   }
+  if(s.type==='ice')drawBreach(c,scale,small)
+  if(locked&&goal&&!canReach(s,p,goal))goal='lights'
+  const gateX=gate.x*scale,gateZ=gate.z*scale,gap=gate.half*scale
+  c.save()
+  c.translate(gateX,gateZ)
+  const bar=(start,end)=>{
+    c.fillStyle='#040d19';c.fillRect(start,-5,end-start,10)
+    c.fillStyle=locked?'#ff785f':'#adbac4';c.fillRect(start,-2.6,end-start,5.2)
+  }
+  bar((gate.left-gate.x)*scale,-gap)
+  bar(gap,(gate.right-gate.x)*scale)
+  c.fillStyle=locked?'#a43429':'#165558'
+  c.fillRect(-gap,-9,2*gap,18)
+  c.beginPath()
+  if(locked){
+    c.moveTo(-5,-5);c.lineTo(5,5);c.moveTo(-5,5);c.lineTo(5,-5)
+  }else{
+    for(const s of [-1,1]){
+      c.moveTo(gap*s,-11);c.lineTo(gap*s,11)
+      c.moveTo(-4,5*s);c.lineTo(0,9*s);c.lineTo(4,5*s)
+    }
+  }
+  c.lineWidth=small?3:2.5;c.strokeStyle=locked?'#ffcab9':'#74ffdb';c.stroke()
+  c.restore()
   c.textAlign='center';c.textBaseline='middle'
   const color='#8ceefe',amber='#ffa353'
   for(const [id,b] of Object.entries(deckFor(s))){
@@ -96,11 +178,11 @@ export function deckMap(canvas,s,p,goal,read,taken,small=false){
     c.lineWidth=small?4:2;c.strokeStyle=col
     c.beginPath();c.roundRect(-15,-15,30,30,4);c.fill();c.stroke()
     c.font='700 20px sans-serif';c.fillStyle=col
-    c.fillText(({out:'↧',lights:'L',tank:'O₂',journal:'▤',terminal:'◇'})[id],0,0)
+    c.fillText(({out:'↧',lights:'⚙',tank:'O₂',journal:'▤',terminal:'◇'})[id],0,0)
     if(!small){
       c.font='bold 14px "Noto Sans CJK SC", sans-serif'
-      const side=s.type==='ice'?({lights:-58,out:75,tank:62})[id]:undefined
-      const dx=side??(id==='out'?0:b.x>4?-52:b.x< -4?52:id==='lights'?Math.sign(b.x)*52:0)
+      const side=s.type==='ice'?({out:75,tank:-78})[id]:undefined
+      const dx=side??(id==='lights'?Math.sign(gate.panel-gate.x)*68:id==='out'?0:b.x>4?-52:b.x< -4?52:0)
       const dy=dx?0:id==='out'?26:32
       c.lineWidth=4;c.strokeStyle='#071727';c.strokeText(b.label,dx,dy);c.fillText(b.label,dx,dy)
     }

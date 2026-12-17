@@ -2,11 +2,12 @@ import {t,isEN,setLanguage} from './locale.js'
 import {createLobby} from './lobby.js'
 import {saveBank} from './saves.js'
 import {treasures} from './treasures.js'
-import {yard,depots} from './sites.js'
+import {yard,depots,inBreach} from './sites.js'
 import {openingFilm} from './intro.js'
 import {lockMessage} from './airlock.js'
 import {callRover,travelGoal,atGate} from './drive.js'
-import {deckMap,deckFor} from './deck.js'
+import {exitDamage,oxygenRate,stepSuit,onSupply,roomGoal,syncStations,validLamp} from './systems.js'
+import {deckMap,deckFor,safeDeckPosition,canUse} from './deck.js'
 import {presets} from './lighting.js'
 import {createAntenna} from './antenna.js'
 import {startScene,player as p,rover as r,stations,range,heading,clamp,delta,resetPitch} from './world.js'
@@ -22,15 +23,17 @@ const bank=saveBank(),audio=new AudioSystem(),world=$('world')
 const sound=name=>audio.play(name)
 const radio=createRadio(audio)
 const spawn={...p},parking={...r}
-const defaults=()=>({here:p,found:[],puzzles:{},extras:{},heard:[],taken:[],read:[],cans:2,lookTime:0,tank:false,lightMode:0,aimReady:false,stage:0,elapsed:0,active:false,first:false,indoor:null,cycling:null,speed:0,steer:0,drive:false,oxygen:100,path:null,drag:false})
+const defaults=()=>({here:p,found:[],puzzles:{},extras:{},heard:[],taken:[],read:[],cans:2,lookTime:0,tank:false,health:100,failure:'',exitSpeed:0,maintenance:[],lamps:{},aimReady:false,stage:0,elapsed:0,active:false,first:false,indoor:null,cycling:null,speed:0,steer:0,drive:false,oxygen:100,path:null,drag:false})
 const g={...defaults(),slot:null,menu:'',muted:false,music:true}
 let scene,antenna,film,time=0,toastEnd=0,nextAuto=15
+Object.defineProperty(g,'captions',{get:()=>radio.captions})
 Object.defineProperty(g,'voices',{get:()=>radio.enabled})
 Object.defineProperty(g,'track',{get:()=>audio.trackName()})
 function toast(text,seconds=3){
   $('toast').textContent=text;toastEnd=time+seconds
 }
 function updateStations(){
+  syncStations(g,stations)
   scene.parkDish(g.aimReady||g.stage>=2)
   stations.forEach((s,i)=>{
     s.obj.userData.setPowered(i<g.stage)
@@ -62,19 +65,49 @@ function solved(){
   radio.play('end',{id:'saved',gap:.46},{id:'reply',gap:.65,after:'seventh'},{id:'last',gap:4.45})
   if(!radio.busy)sound('seventh')
 }
-function rescue(){
+function fail(cause){
+  if(g.menu==='failed')return
+  radio.stop();ctrl.stop()
+  g.health=0;g.failure=cause;g.drag=false
+  toast('',0)
+  $('hud').hidden=true
+  $('injury').className=''
+  ui.open('failed')
+  sound('lost')
+  save()
+}
+function dismounted(speed){
+  const loss=exitDamage(speed)
+  g.exitSpeed=speed
+  g.health=Math.max(0,g.health-loss)
+  if(!g.health){fail('fall');return}
+  sound('impact')
+  $('injury').classList.remove('hit')
+  void $('injury').offsetWidth
+  $('injury').classList.add('hit')
+  toast(t('跳车受伤','Hard landing')+'   −'+loss+' HP',2.2)
+  save()
+}
+function rescue(revive=false){
   radio.stop()
   ctrl.stop()
   Object.assign(p,spawn);Object.assign(r,parking)
   Object.assign(g,{cycling:null,indoor:null,drive:false,oxygen:100,lookTime:0})
+  if(revive){
+    g.health=100;g.failure='';g.exitSpeed=0;g.active=false
+    $('hud').hidden=false
+    $('injury').className=''
+  }
   updateStations();save()
+  if(revive){toast(t('已在着陆点复活 · 调查进度已保留','Revived at the landing site · Progress kept'));sound('enter');return}
   toast(t('应急救援已将你和月球车送回着陆点，氧气补满，任务进度保留。','Rescued with your rover. Oxygen restored and progress kept.'),6);sound('radio')
 }
 function reset(){launch(g.slot,true)}
-const ctrl=movement(g,sound,toast)
+const ctrl=movement(g,sound,toast,dismounted)
 const ui=dialogs(g,{release:ctrl.release,solved,sound,reset,save,voice:(scene,id)=>radio.play(scene,id),stopVoice:radio.stop})
-const lobby=createLobby(g,bank,audio,launch)
+const lobby=createLobby(g,bank,audio,launch,radio)
 function home(){
+  $('injury').className=''
   radio.stop()
   if(document.pointerLockElement)document.exitPointerLock()
   if(g.slot!==null)save()
@@ -93,11 +126,13 @@ function launch(slot,newGame){
   if(!newGame&&!g.heard.includes('call'))g.heard.push('call')
   toastEnd=0;nextAuto=time+15
   updateStations()
+  if(g.indoor&&!g.cycling)Object.assign(p,safeDeckPosition(g.indoor,p))
   if(!antenna)antenna=createAntenna(g,scene,audio,onAim)
   if(newGame){save();showIntro()}
   else{
     toast(t('已读取存档 ','Loaded save ')+String(slot+1).padStart(2,'0'))
     endIntro()
+    if(!g.health)fail(g.failure)
   }
 }
 function onAim(mode,ok){
@@ -144,7 +179,7 @@ function getAction(){
 function interact(){
   const a=getAction()
   if(!a){
-    if(g.indoor?.type==='ice'&&p.z-g.indoor.z>-5)toast(t('通道开放 · 直接步行通过。','Passage open · Walk straight through.'))
+    if(g.indoor?.type==='ice'&&p.z-g.indoor.z>-5)toast(t('橙色箭头通往内舱，青色箭头通往出口。','Amber arrows lead inside. Cyan arrows lead out.'))
     else if(!g.cycling)toast(t('靠近月球车、气闸或终端后，点击左键或按 E 交互。','Click or press E near an airlock, console or rover.'),2.4)
     return
   }
@@ -155,11 +190,10 @@ function interact(){
     ui.open(a.device)
   }else if(a.terminal){
     const i=stations.indexOf(a.terminal)
+    if(!a.terminal.maintenance){sound('error');return}
     if(i===1&&i===g.stage&&!g.aimReady){
       document.exitPointerLock?.();ctrl.release();antenna.enter(false)
     }else if(i===g.stage){ui.open('puzzle');sound('enter')}
-    else if(i<g.stage&&a.terminal.type==='ice')toast(t('冷却管已解冻 · 舱内仍然失压','Coolant flowing · Cabin still in vacuum'))
-    else if(i<g.stage)toast(a.terminal.name+t('运行正常　·　已完成校准',' · Operational'))
     else{sound('error');toast(t('终端未就绪，请先','First, complete this objective — ')+stations[g.stage].mission+t('。','.'))}
   }else a.do()
 }
@@ -170,7 +204,9 @@ function useTank(){
   save();sound('pressure');toast(t('备用瓶已接入，氧气余量 ','Spare attached · Oxygen ')+Math.ceil(g.oxygen)+t('%。','%.'),3)
 }
 function action(a){
+  if(g.menu==='failed'&&a!=='respawn'&&a!=='home')return
   audio.unlock()
+  if(a==='respawn'&&g.menu==='failed'){ui.close();rescue(true);return}
   if(a!=='sound')sound('click')
   if(a==='save'){
     const ok=save()
@@ -202,9 +238,24 @@ function action(a){
     g.oxygen=100;ui.close();sound('pressure')
     toast(a==='refill'?t('主氧罐已补满','Oxygen refilled'):t('已携带备用瓶，按 B 使用。','Spare bottle acquired. Press B to use.'),3);return
   }
-  if(a.startsWith('lamp')){
-    g.lightMode=Number(a[4]);ui.close();sound('enter')
-    toast(t('已启用','Lights · ')+presets[g.lightMode]);return
+  if(a==='maintenance'||a.startsWith('lamp')){
+    const s=g.indoor
+    if(g.menu!=='lights'||!s)return
+    const atDoor=canUse(s,p,'lights')
+    if(a==='maintenance'){
+      if(!atDoor||s.maintenance)return
+      g.maintenance.push(s.id)
+      sound('door')
+    }else{
+      if(!s.repaired||!atDoor&&!canUse(s,p,'terminal'))return
+      const mode=a==='lampCustom'?$('lampColor').value:Number(a.slice(4))
+      if(!validLamp(mode))return
+      g.lamps[s.id]=mode
+      sound('enter')
+      toast(t('照明 · ','Lights · ')+(presets[mode]||mode.toUpperCase()),1.8)
+    }
+    syncStations(g,stations);save();ui.close()
+    return
   }
   if(a==='practice'){
     document.exitPointerLock?.();ui.close();antenna.enter(true);return
@@ -237,9 +288,14 @@ function action(a){
   }
 }
 document.addEventListener('click',e=>{
+  const caption=e.target.closest('#panel button[data-caption]')
+  if(caption&&g.menu==='pause'){
+    radio.setCaptions(caption.dataset.caption)
+    ui.open('pause');return
+  }
   const el=e.target.closest('button[data-act]')
   if(el){action(el.dataset.act);el.blur()}
-  else if(e.target===$('modal'))ui.close()
+  else if(e.target===$('modal')&&g.menu!=='failed')ui.close()
 })
 const aliases={KeyJ:'collection',KeyR:'call',KeyB:'useTank',KeyT:'practice',KeyM:'map',KeyH:'help',KeyV:'view',KeyE:'interact',Escape:'pause'}
 const movementKeys=['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','Space']
@@ -258,6 +314,10 @@ addEventListener('keydown',e=>{
     return
   }
   audio.unlock()
+  if(g.menu==='failed'){
+    if(!e.repeat&&code==='Enter'&&e.target.tagName!=='BUTTON'){e.preventDefault();action('respawn')}
+    return
+  }
   if(g.menu==='aim'){
     e.preventDefault();antenna.keydown(e);return
   }
@@ -375,11 +435,6 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){audio.update(.1,{paused:true});audio.setAntenna(0,-1)}
 })
 
-// Suit units per second. Extra loss at the breached well comes from
-// purging ice dust out of the suit, independent of heater power.
-function oxygenRate(){
-  return (g.indoor?.type==='ice'?1.92:1.16)+Math.abs(g.speed)*.14
-}
 // Keep field dialogue brief and local. It never names a route or a solution.
 function fieldVoice(){
   if(!g.active||g.cycling||radio.busy||g.oxygen<35||g.stage>=stations.length)return
@@ -394,18 +449,20 @@ function update(dt){
   time+=dt
   if(g.active&&g.stage<stations.length)g.elapsed+=dt
   ctrl.move(dt)
-  if(g.active&&time>=nextAuto)save()
-  const ice=(g.cycling?.s||g.indoor)?.type==='ice'
-  if(g.drive||g.indoor&&!g.cycling&&!ice)g.oxygen=Math.min(100,g.oxygen+dt*12)
-  else if(g.active){
-    const prev=g.oxygen
-    g.oxygen=Math.max(0,prev-dt*oxygenRate())
-    if(prev>35&&g.oxygen<=35||prev>15&&g.oxygen<=15){
-      sound('warning');toast(ice&&g.cans?t('氧气不足 · M 导航至补给柜，剩余 ','Low O₂ · Press M for the supply rack. ')+g.cans+t(' 瓶。',' bottles left.'):t('氧气不足 · 返回月球车补氧，或按 H 请求救援。','Low oxygen · Return to the rover or press H for rescue.'),6)
-    }
-    if(g.tank&&g.oxygen<=15)useTank()
-    if(!g.oxygen)rescue()
+  const result=stepSuit(g,dt)
+  if(!g.health){fail('oxygen');return}
+  if(result==='empty'){
+    sound('warning')
+    toast(t('氧气耗尽 · 生命值下降','Oxygen depleted · Losing health'),4)
+  }else if(result==='reserve'){
+    sound('pressure')
+    toast(t('备用瓶已自动接入 · O₂ +50%','Reserve connected · O₂ +50%'),2.4)
+    save()
+  }else if(result==='warning'){
+    sound('warning')
+    toast(g.indoor?.type==='ice'&&g.cans?t('低氧 · M 查看应急氧瓶','Low O₂ · M for emergency bottles'):t('氧气不足 · 返回月球车或按 H 求救','Low O₂ · Return to rover or press H for rescue'),4)
   }
+  if(g.active&&time>=nextAuto)save()
 }
 function setText(id,text){const el=$(id);if(el.textContent!==text)el.textContent=text}
 function marker(el,x,y,offset){
@@ -444,14 +501,16 @@ function markers(goal,dir){
 }
 function hud(){
   const s=stations[g.stage],inside=g.indoor
+  const inPassage=inside?.type==='ice'&&inBreach(p.x,p.z)&&p.z-inside.z> -4.2
   let goal=travelGoal(g)
-  if(inside&&s){
-    const device=deckFor(inside)[inside===s?'terminal':'out']
+  if(inPassage)goal=null
+  else if(inside&&s){
+    const device=deckFor(inside)[roomGoal(inside,s)]
     goal={x:inside.x+device.x,z:inside.z+device.z,y:2.2,name:device.label}
   }else if(goal)goal.y=goal.car?2.12:goal.gate?4.8:goal.passage?2.25:3.65
   const dir=goal?heading(p,goal):null
   drawCompass($('compass'),p.yaw,dir)
-  if(inside&&!g.cycling)deckMap($('radar'),inside,p,inside===s?'terminal':'out',g.read.includes(inside.id),inside.type==='ice'?g.cans===0:g.taken.includes(inside.id),true)
+  if(inside&&!g.cycling)deckMap($('radar'),inside,p,roomGoal(inside,s),g.read.includes(inside.id),inside.type==='ice'?g.cans===0:g.taken.includes(inside.id),true)
   else drawRadar($('radar'),p,r,stations,g.stage)
   $('reserve').hidden=!g.tank
   $('hud').classList.toggle('indoors',!!inside&&!g.cycling)
@@ -477,13 +536,20 @@ function hud(){
   const gate=g.drive&&atGate(p.x,p.z)
   const failed=inside?.type==='ice'
   setText('subtask',g.cycling?lockMessage(g.cycling,p):gate?t('门区内请继续行驶','Drive clear of the gate'):!s?t('任务完成 · 自由探索','Free exploration'):
+    inPassage?t('检修通道 · 失压','Passage · Vacuum'):
+    inside===s&&!s.maintenance?t('屏蔽门 · 进入维修模式','Bulkhead · Maintenance'):
     inside===s?failed?t('0 kPa · M 查找应急氧','0 kPa · M for bottles'):t('前往主控台 · M 舱内地图','Console · M for deck map'):
     failed?t('沿东侧检修通道撤离','Exit via service passage'):
     inside?t('通过气闸离开','Exit via airlock · ')+inside.name:goal.car?t('前往月球车 · R 召回','Find rover · R to recall'):goal.gate?t('驾车穿过','Drive through ')+goal.name:
-    s.type==='ice'?g.drive?t('气闸锁死 · 驶往停车区','Lock sealed · Park rover'):t('径直走入东侧检修通道','Walk into east passage'):
+    s.type==='ice'?g.drive?t('气闸锁死 · 驶往停车区','Lock sealed · Park rover'):t('东侧检修通道 · 绕过塌方','East passage · Detour'):
     g.drive&&range(p,goal)<15?t('下车步行至南侧气闸','Exit rover at south lock'):t('前往','Go to ')+s.name)
-  setText('suitLabel',g.cycling?t('密封','Sealed'):failed?t('独立供氧','Suit only'):inside?t('舱内补氧','Refilling'):g.drive?t('车载供氧','Rover O₂'):g.oxygen<25?t('氧气不足','Low O₂'):t('正常','Nominal'))
-  setText('o2Time',(!g.drive&&(!inside||failed||g.cycling))?'≈ '+Math.ceil(g.oxygen/oxygenRate())+' s':'')
+  setText('suitLabel',!g.oxygen?t('缺氧','Hypoxia'):g.cycling?t('密封','Sealed'):failed?t('独立供氧','Suit only'):inside?t('舱内补氧','Refilling'):g.drive?t('车载供氧','Rover O₂'):g.oxygen<25?t('氧气不足','Low O₂'):t('正常','Nominal'))
+  setText('o2Time',!onSupply(g)?'≈ '+Math.ceil(g.oxygen/oxygenRate(g))+' s':'')
+  const low=g.health<=30
+  $('health').firstChild.nodeValue=Math.ceil(g.health)
+  $('healthBar').style.width=g.health+'%'
+  $('hud').classList.toggle('critical',low||!g.oxygen)
+  $('injury').classList.toggle('hypoxia',!g.oxygen&&!g.menu)
   $('oxygenBar').style.width=g.oxygen+'%'
   const color=g.oxygen<25?'var(--amber)':'var(--ice)'
   $('oxygenBar').style.background=color;$('suitLabel').parentElement.style.color=color
@@ -495,7 +561,7 @@ function hud(){
     button.dataset.label=a?.label||''
     button.innerHTML=a?key(t('左键 / E','Click / E'))+a.label:''
   }
-  setText('speed',g.drive?Math.round(Math.abs(g.speed)*3.6)+' km/h':'')
+  setText('speed',g.drive?(g.speed?Math.max(1,Math.round(Math.abs(g.speed)*3.6)):0)+' km/h':'')
   $('cycle').style.display=g.cycling?'block':'none'
   if(g.cycling){
     const {pressure}=g.cycling
@@ -529,9 +595,8 @@ function frame(t){
   }
   if(!g.menu&&!document.hidden){
     let left=dt
-    while(left>0){const h=Math.min(.025,left);update(h);left-=h}
-    fieldVoice()
-    scene.render(dt,time,g);hud()
+    while(left>0&&!g.menu){const h=Math.min(.025,left);update(h);left-=h}
+    if(!g.menu){fieldVoice();scene.render(dt,time,g);hud()}
     if(initial){$('loading').hidden=true;initial=false}
     paused=false
   }

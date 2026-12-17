@@ -2,9 +2,10 @@ import {makeTreasures} from './treasures.js'
 import {lockSpace} from './airlock.js'
 import {powerGrid} from './grid.js'
 import {insideDeck} from './deck.js'
+import {makeShield,bulkheads,panelAt,shieldMargin} from './bulkheads.js'
 import {makeInterior} from './interior.js'
 import {makeFacilities} from './facilities.js'
-import {makePanel,cabinLighting,shadowPatch} from './lighting.js'
+import {makePanel,cabinLighting,lightColor,shadowPatch} from './lighting.js'
 import {makeTraces} from './traces.js'
 import * as T from 'three'
 import {makeStation,makePerimeter} from './station.js'
@@ -79,11 +80,12 @@ export function startScene(canvas){
     const layout=plans[st.type]
     st.machines=makeFacilities(st.type,layout?.devices)
     st.panel=makePanel()
-    if(layout){
-      const [x,z,angle]=layout.devices.lights
-      st.panel.position.set(x,1.62,z);st.panel.rotation.y=angle
-    }
-    st.inside.add(layout?makeLayout(st.type):makeInterior(st.type),st.machines,st.panel)
+    const [x,z,angle]=panelAt(st.type)
+    st.panel.position.set(x,1.62,z);st.panel.rotation.y=angle
+    st.shell=layout?makeLayout(st.type):makeInterior(st.type)
+    st.shield=makeShield(st.type,st.shell.userData.atlas)
+    st.shield.userData.update(st.maintenance!==false,0)
+    st.inside.add(st.shell,st.shield,st.machines,st.panel)
     // With the broken hull, the sun stays active even indoors. Keep
     // directional light off surfaces behind the roof and outer shell.
     if(st===iceSite)st.inside.traverse(m=>{
@@ -91,18 +93,21 @@ export function startScene(canvas){
     })
     st.obj.add(st.inside)
   }
-  function lighting(st=null,mode=0,lock=false,level=0,taken=[],openHull=false){
+  function lighting(st=null,lock=false,level=0,taken=[],openHull=false){
     const visibleRoom=st||(openHull?iceSite:null)
+    const mode=visibleRoom?.lightMode??(visibleRoom?.maintenance===false?2:0)
     if(items)items.visible=!st
     if(visibleRoom)loadInterior(visibleRoom)
     for(const s of stations){
+      s.obj.userData.setLampColor(s.lightMode?lightColor(s.lightMode):null)
       if(s.inside)s.inside.visible=s===visibleRoom
       s.obj.visible=!st||s===st||lock||openHull
     }
     if(visibleRoom){
       const st=visibleRoom
       st.machines.userData.refreshLanguage()
-      st.panel.userData.setMode(mode)
+      st.panel.userData.setMode(mode,st.maintenance!==false,st.repaired??level>stations.indexOf(st))
+      st.shell.userData.setLightColor(mode?lightColor(mode):null)
       st.machines.userData.setPowered?.(level>stations.indexOf(st))
       st.machines.userData.setTank?.(taken.includes(st.id))
     }
@@ -112,7 +117,7 @@ export function startScene(canvas){
     sun.intensity=inside?0:3.73
     renderer.shadowMap.autoUpdate=!inside
     room.intensity=lock?13:openHull?4.5:0
-    if(openHull)room.position.set(iceSite.x+breach.x,2.86,iceSite.z-1.84)
+    if(openHull)room.position.set(iceSite.x+8.85,2.84,iceSite.z-2)
     if(lock)room.position.set(st.x,3.48,st.z+2)
     hemi.intensity=inside?(mode===2 ? .18 : .36):.54
     fill.intensity=inside ? .045 : .21
@@ -139,9 +144,19 @@ export function startScene(canvas){
     if(!items){items=makeTreasures();scene.add(items)}
     items.userData.update(player,state.found,t)
     const {x,z,yaw,pitch,body,dy}=player
+    const station=indoor||cycling?.s
+    const openHull=!cycling&&(!indoor||indoor===iceSite)&&range(player,iceSite)<52
+    const local=station||(openHull?iceSite:null)
+    if(local){
+      loadInterior(local)
+      // A returning player may already be on the sill. Never sweep the
+      // moving plate through the suit when loading a save or auto-walking.
+      const onSill=Math.abs(z-local.z-bulkheads[local.type].z)<shieldMargin
+      local.shield.userData.update(local.maintenance!==false,dt,onSill)
+    }
     if(software&&dt>0){
       // Maintain crisp stationary frames, and trim fill cost only during motion.
-      const signature=[x,z,yaw,pitch,body,dy,drive,first,state.stage,state.lightMode,state.taken.join(),state.found.join(),state.cans,cycling?.t,stations[2].gate,stations[3].gate,rover.x,rover.z,rover.yaw].join('/')
+      const signature=[x,z,yaw,pitch,body,dy,drive,first,state.stage,local?.lightMode,local?.shield.userData.progress,state.taken.join(),state.found.join(),state.cans,cycling?.t,stations[2].gate,stations[3].gate,rover.x,rover.z,rover.yaw].join('/')
       if(lastSignature&&lastSignature!==signature)lastMoved=t
       lastSignature=signature
       const moving=t-lastMoved<.32
@@ -152,7 +167,6 @@ export function startScene(canvas){
     }
     // No scene cut at the torn bulkhead. Keep both sides rendered through
     // the opening and let the camera cross it before or after the player.
-    const openHull=!cycling&&(!indoor||indoor===iceSite)&&range(player,iceSite)<52
     setRover()
     traces.userData.update(player,rover,!indoor&&!cycling&&speed>0,drive)
     truck.userData.animate(t,drive?speed:0,steer,dt)
@@ -185,7 +199,9 @@ export function startScene(canvas){
       let m=1
       for(let j=1;j<=24;j++){
         const q=j/24, a=eye.x+dx*q,b=eye.z+dz*q
-        const blocked=cycling ? !lockSpace(cycling,a,b,true)||eye.y+dy*q>2.85 :
+        const nearShield=station&&Math.abs(b-station.z-bulkheads[station.type].z)<.61
+        const blocked=nearShield&&(eye.y+dy*q>2.82||station.shield.userData.progress<1) ? true :
+          cycling ? !lockSpace(cycling,a,b,true)||eye.y+dy*q>2.85 :
           openHull&&inBreach(a,b,true) ? eye.y+dy*q>3.12 :
           openHull&&b-iceSite.z>=breach.lip ? !outside(a,b,.22)||!wallsClear(a,b,.18,drive) :
           indoor ? !insideDeck(a-indoor.x,b-indoor.z,true,indoor)||eye.y+dy*q>3.86 :
@@ -204,9 +220,8 @@ export function startScene(canvas){
     sky.position.copy(camera.position)
     const lx=8*Math.round(x/8),lz=8*Math.round((z-9)/8)
     sun.target.position.set(lx,0,lz);sun.position.set(lx-60,28,lz+15)
-    const station=indoor||cycling?.s
     const sealed=cycling&&cycling.outer===0&&player.z-cycling.s.z<3.95
-    lighting(station,state.lightMode,!!cycling,state.stage,state.taken,openHull)
+    lighting(station,!!cycling,state.stage,state.taken,openHull)
     if(sealed){sun.intensity=0;ground.visible=false;grid.visible=false}
     if(openHull||station===iceSite)iceSite.machines.userData.setCans?.(state.cans)
     renderer.render(scene,camera)

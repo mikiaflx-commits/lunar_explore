@@ -482,6 +482,15 @@ export class AudioSystem {
         }
         this._hiss(.298,640,4.7,.047,{attack:.945,to:2380})
         break
+      case 'impact':
+        this._tone(0,142,.38,.21,{to:45})
+        this._hiss(0,850,.31,.16,{to:96})
+        break
+      case 'lost':
+        this._tone(0,180,.73,.16,{to:38})
+        this._tone(.25,790,1.53,.044,{attack:.035,hold:.65,wet:true})
+        this._hiss(0,1320,.58,.13,{to:76})
+        break
       case 'warning':
         for(const start of [0,.321]) {
           this._tone(start,784,.188,.064,{hold:.078})

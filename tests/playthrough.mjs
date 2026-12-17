@@ -44,13 +44,26 @@ const arrive=async t=>page.evaluate(async seconds=>{
   throw Error('Guidance timed out')
 },t)
 const guide=async(t)=>{await press('h');await click('guide');await arrive(t)}
-const waitRescue=async()=>page.evaluate(async()=>{
-  for(let n=0;n<=190;n++){
-    await window.runFrame(.5,false)
-    if(document.getElementById('toast').textContent.includes('应急救援'))return
-  }
-  throw Error('Exhaustion did not trigger rescue')
-})
+const waitDeath=async()=>{
+  await page.evaluate(async()=>{
+    for(let n=0;n<=190;n++){
+      await window.runFrame(.5,false)
+      if(parseInt(document.getElementById('health').textContent)<96)return
+    }
+    throw Error('No hypoxia damage')
+  })
+  assert.equal(parseInt(await text('oxygen')),0)
+  assert.ok(parseInt(await text('health'))>80)
+  await screen('hypoxia')
+  await go(13);await check('dialogTitle','任务失败')
+  await screen('fallen')
+  await press('Escape')
+  assert.ok(await page.locator('#modal').isVisible())
+}
+const revive=async()=>{
+  await click('respawn');await go(.1)
+  await check('health','100');await check('oxygen','100')
+}
 const lmb=()=>page.mouse.click(578,365)
 const walk=async(id,t=20)=>{await press('m');await click('walk-'+id);await arrive(t)}
 const passLock=async(inward,i)=>{
@@ -64,18 +77,19 @@ const passLock=async(inward,i)=>{
       await check('interact','检修通道')
       await screen('ice-exit-route')
     }
-    await hold('w',1.05)
-    await check('suitLabel','独立')
-    assert.equal(await page.locator('#cycle').isVisible(),false)
-    await hold('d',.14);await hold('a',.14)
-    await hold('w',1.52)
+    if(inward){
+      await hold('w',.5)
+      await check('suitLabel','独立')
+      await check('subtask','检修通道');await screen('breach-bend')
+    }
+    await press('e');await arrive(10)
     assert.equal(await page.locator('#cycle').isVisible(),false)
     const remaining=parseInt(await text('oxygen'))
-    assert.ok(remaining<before-4)
+    assert.ok(remaining<before-4||remaining===0)
     if(!inward){
-      console.log('Ice exit oxygen after exhausting supplies and rescue:',remaining)
-      assert.ok(remaining>=9,'allow at least 9% O2 to return to rover')
-      await check('suitLabel',remaining<25?'氧气不足':'正常')
+      console.log('Ice exit after depleting both cans:',remaining,'O2,',await text('health'),'HP')
+      assert.ok(parseInt(await text('health'))>25,'allow time to re-board rover')
+      await check('suitLabel',!remaining?'缺氧':remaining<25?'氧气不足':'正常')
     }else await check('suitLabel','独立')
     return
   }
@@ -126,17 +140,27 @@ const enter=async(i)=>{
   if(i===0){
     await go(2.6);await screen('inside')
     await press('v');await screen('corridor');await press('v')
-    await press('m');await check('dialogTitle','舱内地图');await screen('deckplan')
-    await click('walk-lights');await go(2);await check('interact','照明')
-    await press('e');await click('lamp2');await go(2.8);await screen('redlights')
-    await press('e');await click('lamp0')
-    await walk('tank',7)
+  }
+  await press('m');await check('dialogTitle','舱内地图')
+  assert.ok(await page.locator('[data-act="walk-terminal"]').isDisabled())
+  await screen(i?'plan'+i:'deckplan')
+  await click('walk-lights');await arrive(15)
+  await check('interact','屏蔽门')
+  if(!i)await screen('redlights')
+  await press('e');await check('panel','进入维修模式')
+  assert.equal(await page.locator('.bulkIcon').evaluate(el=>el.classList.contains('left')),i===1)
+  assert.equal(await page.locator('[data-act="lamp0"]').count(),0)
+  if(!i)await screen('interlock')
+  await click('maintenance');await go(.95)
+  if(!i){
+    await screen('white-lights')
+    await press('e');await check('panel','侧通道已开启');await click('close')
+    await walk('tank')
     await check('interact','氧气');await press('v');await go(3)
     await screen('oxygenservice');await press('v');await press('e')
     await click('bottle');await go(.5);assert.ok(await page.locator('#reserve').isVisible())
-    await walk('terminal',3);await screen('opshall')
+    await walk('terminal');await screen('opshall')
   }else{
-    await press('m');await screen('plan'+i);await press('m')
     await press('v');await go(.1);await screen('hall'+i);await press('v')
   }
   if(i===2){
@@ -156,13 +180,13 @@ const enter=async(i)=>{
     await click('close')
     // Both supplies are gone. Let suit oxygen run out in the damaged habitat.
     // Reach it from the landing site again with the same unsolved task.
-    await waitRescue()
+    await waitDeath();await revive()
     await check('suitLabel','正常')
     await check('objective','解冻冷却管路')
     assert.ok(parseInt(await text('oxygen'))>=95)
     await board();await gate('rescue-gate');await dismount()
     await guide(15);await passLock(true,2)
-    await walk('tank',9);await press('e');await check('panel','0 / 2')
+    await walk('tank');await press('e');await check('panel','0 / 2')
     assert.ok(await page.locator('[data-act="iceCan"]').isDisabled())
     await click('close')
     console.log('Exhaustion in ice station with zero bottles, rescue and manual re-entry passed.')
@@ -206,6 +230,16 @@ const leave=async(i)=>{
   assert.ok(await page.locator('#modal').isHidden())
   await check('stage','0'+(i+2))
   assert.doesNotMatch(await text('toast'),/下一站|引导至出口|恢复供电|回到车上|驾车穿过/)
+  if(i===0){
+    await press('e');await check('dialogTitle','照明控制')
+    assert.equal(await page.locator('[data-act="lamp0"]').getAttribute('aria-pressed'),'true')
+    await screen('lamp-picker')
+    await click('lamp6');await go(.2);await press('e')
+    await page.locator('#lampColor').evaluate(el=>{el.value='#3cc194'})
+    await click('lampCustom');await go(.5)
+    await press('e');assert.equal(await page.locator('#lampColor').inputValue(),'#3cc194')
+    await click('close')
+  }
   if(i===1)await screen('relay-return')
   if(i%2===0)await guide(20)
   else await walk('out')
@@ -221,8 +255,10 @@ const gate=async(name)=>{
   await guide(55);await check('interact','下车')
   await screen(name)
   await hold('w',1.7)
+  const health=await text('health')
   await check('interact','门区禁止')
   await press('e');await go(.02);await check('moveMode','驾驶')
+  assert.equal(await text('health'),health)
   await hold('w',.94);await hold('Space',1)
   await check('interact','下车')
   assert.ok(!(await text('interact')).includes('禁止'))
@@ -235,10 +271,10 @@ const launch=async()=>{await page.locator('#launch').evaluate(b=>b.click());awai
 await go(.1,true)
 await screen('launch-cn')
 await launch()
-await check('filmWords','听得到吗')
+await check('filmPlace','静海基地')
 await go(2);await screen('intro1')
-for(const [i,word] of ['月震','制氧机','三台钟','林遥'].entries()){
-  await go(5);await check('filmWords',word);await screen('intro'+(i+2))
+for(const [i,word] of ['通信中心','冰井','授时','着陆点'].entries()){
+  await go(5);await check('filmPlace',word);await screen('intro'+(i+2))
 }
 await go(3.1)
 assert.equal(await page.locator('#film').isVisible(),false)
@@ -282,6 +318,7 @@ await screen('chase')
 await hold('d',.5);await hold('Space',1)
 await press('e');await go(.1);await check('moveMode','移动')
 console.log('Map, camera, help, driving and braking passed.')
+await check('health','100')
 await enter(0)
 await screen('panel1')
 await click('line0');await click('line3');await click('line5');await click('line6');await click('submit')
@@ -342,14 +379,25 @@ assert.equal(await page.locator('#film').isVisible(),false)
 await check('link','失联');await check('objective','供电')
 assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('lunar-echo.3.slot1')).cans),2)
 await hold('w',1);await go(12)
-assert.equal(parseInt(await text('oxygen')),85)
-await check('o2Time','73 s')
+assert.equal(parseInt(await text('oxygen')),79)
+await check('o2Time','50 s')
 await press('Escape')
 const before=await text('oxygen')
 await go(20)
 assert.equal(await text('oxygen'),before)
-await press('Escape');await waitRescue()
-assert.ok(parseInt(await text('oxygen'))>=99)
+await press('Escape');await waitDeath()
+await page.reload();await go(.1);await launch();await check('dialogTitle','任务失败')
+await revive()
+await page.keyboard.down('a');await hold('w',1.17);await page.keyboard.up('a')
+await press('e');await go(.1);await hold('w',.5)
+await check('interact','HP');await dismount()
+const hp=parseInt(await text('health'))
+assert.ok(hp>0&&hp<100)
+await screen('injury')
+await press('e');await go(.1);await hold('w',1.7);await check('interact','致命')
+await press('e');await go(.1);await check('panel','跳车撞击')
+await revive()
+console.log('Oxygen loss, persisted death, speed damage, fatal jump and respawn passed.')
 assert.deepEqual(errors,[])
 console.log('Full mission, airlocks, ending, saved progress, restart, oxygen, pause, and rescue passed.')
 }finally{await browser.close()}

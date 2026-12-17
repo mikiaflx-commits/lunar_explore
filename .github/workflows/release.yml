@@ -1,9 +1,9 @@
-name: Publish Lunar Echo 1.1
+name: Publish Lunar Echo 1.2
 
 on:
   push:
     branches: [main]
-    paths: ['.github/releases/v1.1.md']
+    paths: ['.github/releases/v1.2.md']
 
 permissions:
   contents: write
@@ -13,9 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     env:
-      TAG: v1.1
+      TAG: v1.2
       TZ: UTC
-      ARCHIVE: Lunar-Echo-v1.1.zip
+      ARCHIVE: Lunar-Echo-v1.2.zip
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -35,7 +35,7 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" "$ARCHIVE" --verify-tag --latest \
-              --title "月面回声 · Lunar Echo 1.1" --notes-file ".github/releases/$TAG.md"
+              --title "月面回声 · Lunar Echo 1.2" --notes-file ".github/releases/$TAG.md"
           fi
       - name: Verify published release and compare the downloaded ZIP
         env:

@@ -1,5 +1,6 @@
-import {deckFor,deckMap} from './deck.js'
-import {presets} from './lighting.js'
+import {roomGoal} from './systems.js'
+import {deckFor,deckMap,canReach,bulkheads} from './deck.js'
+import {presets,lightColor} from './lighting.js'
 import {stations} from './sites.js'
 import {t} from './locale.js'
 
@@ -14,8 +15,8 @@ function record(type){
       button:t('分离未登记负载','Isolate unknown loads')
     }
     case 'relay':return {
-      time:'03:02:40',by:t('舱外作业 · 林遥','EVA log · Lin Yao'),title:t('地板下的声音','Beneath the Floor'),
-      body:t('我把手套按在舱壁上。隔着三层织物，指尖还是能感觉到一点震动。一下、两下，又停了。我关掉无线电，震动还在。','I press my glove against the hull. Even through three layers of fabric I feel a faint knock, then another. I turn the radio off. I can still feel it.'),
+      time:'03:02:40',by:t('中继站 · 周祺','Relay · Zhou Qi'),title:t('地板下的声音','Beneath the Floor'),
+      body:t('「等等，把手放在舱壁上。来了。两下。你也感觉到了？可无线电明明关了。」','“Hold on. Put your hand on the wall. There. Twice. You feel it too? But the radio’s off.”'),
       clue:t('地球的参考波每秒重复四次，记录从最高点开始。备用线路晚到四分之一周期，发射端需提前。','The reference repeats four times a second, starting at its crest. The backup line adds a quarter-cycle delay. Advance the transmitter.'),
       button:t('滤去载波，回放敲击','Filter carrier and replay knocks')
     }
@@ -87,16 +88,18 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
   const progress=archived+' / '+stations.length
   const cans=g.cans??2
   if(name==='map'){
-    const deck=deckFor(st),present=stations[g.stage]?.id===id?'terminal':'out'
+    const deck=deckFor(st),present=roomGoal(st,stations[g.stage])
     const entries=['terminal','tank','journal','lights','out'].map(key=>{
       const d=deck[key]
       const dist=Math.round(Math.hypot(g.here.x-st.x-d.x,g.here.z-st.z-d.z))
-      const label=ice&&key==='tank'?t('应急氧瓶','Emergency O₂'):d.label
+      const blocked=!canReach(st,g.here,key)
+      const label=key==='lights'&&!st.repaired?t('屏蔽门终端','Bulkhead terminal'):ice&&key==='tank'?t('应急氧瓶','Emergency O₂'):d.label
       let info=dist+' m'
       if(key==='journal'&&g.read.includes(id))info=t('已读','Read')
       if(key==='tank'&&ice)info=t('剩余 '+cans+' 瓶',cans+' left')
       else if(key==='tank'&&g.taken.includes(id))info=t('已领取','Taken')
-      return '<button class="place '+(key===present?'current':'')+'" data-act="walk-'+key+'"><span>'+icon(key===present?'pin':key==='lights'?'hint':key==='tank'?'suit':'mapIcon')+label+'</span><span>'+info+' ›</span></button>'
+      if(blocked)info=t('已隔离','Sealed')
+      return '<button '+(blocked?'disabled ':'')+'class="place '+(key===present?'current':'')+'" data-act="walk-'+key+'"><span>'+icon(key===present?'pin':key==='lights'?'hint':key==='tank'?'suit':'mapIcon')+label+'</span><span>'+info+(blocked?'':' ›')+'</span></button>'
     }).join('')
     title(t('舱内导航　 /　 ','DECK PLAN   /   ')+st.name,st.name+t(' · 舱内地图',' · Deck map'),
       '<div class="mapGrid"><canvas width="900" height="900" id="chart"></canvas><div class="mapInfo">'+entries+
@@ -104,9 +107,23 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
       btn('region',t('查看全域地图','Region map'))+'</div></div>')
     deckMap(document.getElementById('chart'),st,g.here,present,g.read.includes(id),ice?cans===0:g.taken.includes(id))
   }else if(name==='lights'){
-    title(t('环境控制　 /　 ','ENVIRONMENT   /   ')+st.name,t('照明控制','Lighting'),
-      '<p>'+t('调整'+st.name+'内走廊和设备大厅的亮度与色温。','Change the lighting in the corridors and equipment hall at '+st.name+'.')+'</p>'+
-      presets.map((v,i)=>'<button data-act="lamp'+i+'" class="place lamp '+(i===g.lightMode?'current':'')+'"><span><i style="color:'+['#90dbfa','#e6f7fe','#ff7040'][i]+'" class="dot"></i>'+v+'</span><span>'+(i===g.lightMode?t('当前','Active'):t('启用','Select'))+'</span></button>').join(''))
+    if(!st.repaired){
+      const open=st.maintenance
+      const gate=bulkheads[type]
+      const side=gate.x<gate.panel?'left':'right'
+      const status=open?t('侧通道已开启','Side passage open'):t('侧通道锁闭','Side passage sealed')
+      const mode=open?t('检修白光','Inspection white'):t('应急红光','Emergency red')
+      title(t('安全联锁　 /　 ','INTERLOCK   /   ')+st.name,t('屏蔽门终端','Bulkhead terminal'),
+        '<div class="bulkState '+(open?'unlocked':'')+'"><div class="bulkIcon '+side+'" aria-hidden="true"><i></i></div><div><b>'+status+'</b><small>'+mode+'</small></div></div>'+
+        '<p>'+ (open?t('维修模式已启用。中央屏蔽门保持关闭。','Maintenance active. The central shield remains sealed.'):
+          t('维修模式将开启侧通道，并切换到白色检修灯。中央屏蔽门保持关闭。','Maintenance mode opens the side passage and switches on white work lights. The central shield stays sealed.'))+'</p>'+
+        row(open?btn('close',t('断开连接','Disconnect')):btn('maintenance',t('进入维修模式','Enter maintenance mode'),'primary')))
+    }else{
+      const color=lightColor(st.lightMode)
+      title(t('环境控制　 /　 ','ENVIRONMENT   /   ')+st.name,t('照明控制','Lighting'),
+        '<div class="lampGrid">'+presets.map((v,i)=>'<button data-act="lamp'+i+'" class="place lamp" aria-pressed="'+(i===st.lightMode)+'"><i style="color:'+lightColor(i)+'" class="dot"></i>'+v+'</button>').join('')+'</div>'+
+        '<div class="customLamp"><label for="lampColor">'+t('自定义颜色','Custom color')+'</label><input id="lampColor" type="color" value="'+color+'">'+btn('lampCustom',t('应用','Apply'),'primary')+'</div>')
+    }
   }else if(name==='tank'&&ice){
     const empty=cans<=0,full=g.oxygen>=99
     const target=Math.min(100,Math.ceil(g.oxygen+50))
