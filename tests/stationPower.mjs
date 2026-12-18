@@ -31,8 +31,16 @@ assert.equal(lamp(grid,'Cable guide lights'),0xff432d)
 grid.userData.power(true,true)
 assert.equal(lamp(grid,'Cable guide lights'),0x82fbff)
 
+const spills=new Set()
 for(const site of stations){
   const type=site.type,station=makeStation(type),room=makeLayout(type)
+  const washes=station.children.filter(child=>child.material?.name.endsWith('light spill'))
+  assert.equal(washes.length,2)
+  for(const {material} of washes){
+    assert.ok(!spills.has(material),'Independent station light circuits')
+    spills.add(material)
+    assert.equal(material.depthWrite,false)
+  }
   const machinery=makeFacilities(type,plans[type]?.devices),shield=makeShield(type,room.userData.atlas)
   station.add(room,machinery,shield)
   function setPower(live){
@@ -50,6 +58,7 @@ for(const site of stations){
   }
   setPower(false)
   blackout(station)
+  assert.ok(washes.every(m=>!m.material.visible))
   // Test real geometry on both sides of the suit at knee and head height.
   // In particular the old Ice Well hydraulic braces must no longer block it.
   for(const x of [-.63,0,.63])for(const y of [.5,1.7]){
@@ -59,10 +68,23 @@ for(const site of stations){
   assert.equal(shield.userData.progress,0)
   assert.equal(shield.userData.lift,0)
   setPower(true)
-  for(const name of ['Airlock outer signal','Airlock inner signal','Lock pressure gauge','Station circuit'])
+  for(const name of ['Airlock outer signal','Airlock inner signal','Lock pressure gauge','Station circuit','Exterior light spill','Airlock light spill'])
     assert.equal(lamp(station,name),0xff432d)
+  assert.ok(washes.every(m=>m.material.visible))
+  if(type==='ice'){
+    station.userData.setLampColor('#f8fbff')
+    assert.equal(lamp(station,'Exterior light spill'),0xf8fbff)
+    assert.equal(lamp(station,'Airlock light spill'),0xff432d)
+    station.userData.setPowered(true,true,false)
+    station.userData.setLampColor('#55caff')
+    assert.equal(lamp(station,'Exterior light spill'),0x55caff)
+    assert.equal(lamp(station,'Airlock light spill'),0xff432d)
+    station.userData.setPowered(false,true,false)
+    station.userData.setLampColor(null)
+  }
   station.userData.setDoors(.4,0)
   assert.equal(lamp(station,'Airlock outer signal'),warningColor(.4,doorTime.airlock))
+  assert.equal(lamp(station,'Airlock light spill'),warningColor(.4,doorTime.airlock))
   station.userData.setDoors(0,0)
   station.userData.setPowered(false,true,true)
   station.userData.setPressure(1)
@@ -71,6 +93,7 @@ for(const site of stations){
   station.userData.setPowered(true,true,true)
   station.userData.setLampColor('#90dbfa')
   assert.equal(lamp(station,'Station circuit'),0x90dbfa)
+  assert.equal(lamp(station,'Exterior light spill'),0x90dbfa)
   setPower(false)
   blackout(station)
 }

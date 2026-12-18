@@ -190,8 +190,8 @@ export function makePanel(type){
   const coating=surfaceFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.41}),illumination)
   g.add(new T.Mesh(mergeGeometries(pieces),coating),new T.Mesh(mergeGeometries(diodes),lamp))
   let prev
-  g.userData.setMode=(mode,open=true,repaired=true,powered=true,pressurized=true,pumping=false)=>{
-    const key=[mode,open,repaired,powered,pressurized,pumping,isEN()].join('/')
+  g.userData.setMode=(mode,open=true,repaired=true,powered=true,pressurized=true,pumping=false,fault=false)=>{
+    const key=[mode,open,repaired,powered,pressurized,pumping,fault,isEN()].join('/')
     if(prev===key)return
     prev=key
     illumination.value=powered?1:0
@@ -213,6 +213,7 @@ export function makePanel(type){
     c.fillText(repaired?t('照明控制','LIGHTING'):t('走廊终端','CORRIDOR'),32,186,572)
     c.fillStyle='#c2e5ee';c.font='bold 40px sans-serif'
     const state=pumping?t('正在密封与加压','Sealing and pressurizing'):
+      fault?(open?t('真空检修 · 侧门已开','EVA · Hatch open'):t('加压失败 · 真空检修','Pressure fault · EVA')):
       !pressurized?t('恢复加压与供氧','Restore cabin pressure'):
       open?t('维修模式 · 侧门已开','Maintenance · Hatch open'):t('进入维修模式','Enter maintenance mode')
     c.fillText(repaired?(presets[mode]||String(mode).toUpperCase()):state,36,270,568)
@@ -222,7 +223,7 @@ export function makePanel(type){
       c.fillStyle=ink
       c.fillRect(34,313,572,67)
       c.fillStyle='#0d242e';c.font='bold 30px sans-serif'
-      const access=pumping?t('侧门锁闭','HATCH LOCKED'):!pressurized?t('真空 · 侧门锁闭','VACUUM · HATCH LOCKED'):
+      const access=pumping?t('侧门锁闭','HATCH LOCKED'):fault&&open?t('舱压 0 kPa','PRESSURE 0 kPa'):!pressurized?t('真空 · 侧门锁闭','VACUUM · HATCH LOCKED'):
         open?t('通行许可','ACCESS GRANTED'):t('屏蔽门锁闭','BULKHEAD SEALED')
       c.fillText(access,52,358,443)
       for(let j=0;j<4;j++)c.fillRect(514+j*21,329,10,36)

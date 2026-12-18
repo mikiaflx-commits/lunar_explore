@@ -37,7 +37,7 @@ export function lockControl(g,p,sound,toast){
     if(['close','other','opening'].includes(next))sound('airlock')
   }
   function start(s,enter){
-    if(!s.powered||!s.pressurized)return
+    if(s.type==='ice'||!s.powered||!s.pressurized)return
     g.path=null
     const c=g.cycling={s,enter,inner:0,outer:0,t:0,pressure:enter?0:1,entered:false}
     // A person turning around can recall the same leaf while it is closing.

@@ -243,10 +243,24 @@ function bezel() {
   return surround;
 }
 
+// The depot controls its basin ring. Each smaller yard has its own bus.
+const perimeterColor=(live,ready)=>!live?'#7c8d9e':ready?'#5ec6ff':'#ff695e'
+const ringColor=(state,i)=>perimeterColor(state?.power?.[i],state?.restarted?.[i])
+function yardMark(c,s,x,y,scale){
+  const tint=perimeterColor(s.powered,s.repaired)
+  c.beginPath()
+  for(const [u,v] of [[-6,31],[-33,31],[-33,-43],[33,-43],[33,31],[6,31]])
+    c.lineTo(x+u*scale,y+v*scale)
+  stroke(c,tint,3)
+  const gate=s.repaired?(s.gate===1?'#70fabb':amber):tint
+  line(c,x-6*scale,y+31*scale,x+6*scale,y+31*scale,gate,scale>2?4:7)
+}
+
 export function drawRadar(canvas, player, rover, stations, stage, train, state) {
   const {x,z,yaw} = player;
   const key = [Math.round(x*6), Math.round(z*6), Math.round(yaw*250),
     rover && Math.round(rover.x*6), rover && Math.round(rover.z*6), stage,
+    stations.filter(s=>s.remote).map(s=>Number(s.gate===1)),
     state?.power,state?.restarted,Math.round(gateOpening(train,0,state?.restarted)*16),Math.round(gateOpening(train,1,state?.restarted)*16)].join('/');
   if (canvasState.get(canvas) === key) return;
   canvasState.set(canvas, key);
@@ -275,14 +289,12 @@ export function drawRadar(canvas, player, rover, stations, stage, train, state) 
     const a=(s.x-x)*scale,b=(s.z-z)*scale
     if(Math.hypot(a,b)>280)continue
     c.save();c.beginPath();c.arc(0,0,144,0,Math.PI*2);c.clip()
-    c.lineWidth=2.5;c.strokeStyle='#e6b97c';c.beginPath()
-    for(const [u,v] of [[-6,31],[-33,31],[-33,-43],[33,-43],[33,31],[6,31]])c.lineTo(a+u*scale,b+v*scale)
-    c.stroke();line(c,a-18,b+93,a+18,b+93,ice,3)
+    yardMark(c,s,a,b,scale)
     c.restore()
   }
   const zone=zoneAt(x,z)
   c.save();c.beginPath();c.arc(0,0,144,0,TAU);c.clip()
-  for(const center of [0,eastX])circle(c,(center-x)*scale,-z*scale,radius*scale,null,'#ccb491',3)
+  for(const [i,center] of [0,eastX].entries())circle(c,(center-x)*scale,-z*scale,radius*scale,null,ringColor(state,i),3)
   line(c,(stops[0]-x)*scale,(trackZ-z)*scale,(stops[1]-x)*scale,(trackZ-z)*scale,'#62cce1',5)
   gateXs.forEach((gx,i)=>gateMark(c,(gx-x)*scale,(trackZ-z)*scale,gateOpening(train,i,state?.restarted)))
   c.restore()
@@ -463,7 +475,7 @@ function overview(c,player,all,stage,train,state){
     const x=px(center)
     c.save()
     const i=Number(!!center)
-    const tint=!state?.power?.[i]?'#7c8d9e':state.restarted[i]?'#5ec6ff':'#ff695e'
+    const tint=ringColor(state,i)
     circle(c,x,py(0),radius*scale,'#133247',tint,4)
     c.clip()
     c.translate(x-450,py(0)-450)
@@ -504,7 +516,7 @@ export function drawMap(canvas, player, rover, all, stage, train, full, state) {
   c.fillRect(0,0,900,900);
   terrain(c,cx,cz,scale,900);
   mapGrid(c,cx,cz,scale);
-  circle(c,450,450,radius*scale,null,'#beaf8cbb',4)
+  circle(c,450,450,radius*scale,null,ringColor(state,zone),4)
   const start=project({x:stops[zone],z:trackZ})
   line(c,start.x,start.y,zone?0:900,start.y,'#67daebaa',7)
   const generator={...plants[zone],w:10,d:10}
@@ -514,12 +526,7 @@ export function drawMap(canvas, player, rover, all, stage, train, full, state) {
   stations.push({x:stops[zone],z:trackZ,w:18,d:4,name:railName(zone)})
   for(const st of stations){
     const q=project(st)
-    if(st.remote){
-      c.lineWidth=3;c.strokeStyle='#d9aa6eaa';c.beginPath()
-      for(const [a,b] of [[-6,31],[-33,31],[-33,-43],[33,-43],[33,31],[6,31]])c.lineTo(q.x+a*scale,q.y+b*scale)
-      c.stroke()
-      line(c,q.x-6*scale,q.y+31*scale,q.x+6*scale,q.y+31*scale,ice,7)
-    }
+    if(st.remote)yardMark(c,st,q.x,q.y,scale)
     c.fillStyle='#7595a462'
     c.fillRect(q.x-st.w*scale,q.y-st.d*scale,st.w*2*scale,st.d*scale)
   }

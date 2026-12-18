@@ -159,6 +159,92 @@ function group(parent,name,x=0,z=0){
   return obj
 }
 
+// A shallow pool of light against each face of the wall. Both sides of
+// every bay share one instanced draw, with no point lights in the scene.
+function wallSpill(count){
+  const map=painted(128,64,c=>{
+    const falloff=c.createLinearGradient(0,0,0,64)
+    for(const [y,a] of [[0,0],[.33,.25],[.5,1],[.67,.25],[1,0]])
+      falloff.addColorStop(y,'rgba(255,255,255,'+a+')')
+    c.fillStyle=falloff
+    c.fillRect(0,0,128,64)
+    const edge=c.createLinearGradient(0,0,128,0)
+    for(const [x,a] of [[0,0],[.15,1],[.85,1],[1,0]])
+      edge.addColorStop(x,'rgba(255,255,255,'+a+')')
+    c.globalCompositeOperation='destination-in'
+    c.fillStyle=edge
+    c.fillRect(0,0,128,64)
+  })
+  const mat=new T.MeshBasicMaterial({map,transparent:true,opacity:.38,
+    depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})
+  const planes=new T.InstancedMesh(new T.PlaneGeometry(),mat,count*3)
+  planes.name='Wall light spill'
+  planes.setColorAt(0,new T.Color())
+  // From the orbital camera the cap strip shrinks below a pixel. Draw its
+  // optical halo in the same batch, keeping ground-level views crisp.
+  planes.onBeforeRender=(_renderer,_scene,camera)=>{
+    const aerial=camera.position.y>150
+    planes.count=count*(aerial?3:2)
+    mat.opacity=aerial?.82:.38
+  }
+  return planes
+}
+
+// Sweep both ways from the train gate. Each fixture has a fixed angular
+// distance from the portal, independent of the view or render frame rate.
+function ringCircuit(ring,feed,spill,zone,start,finish,count){
+  const lamps=feed.clone()
+  const red=new T.Color(0xff3624),blue=new T.Color(0x4bc9ff),edge=new T.Color(0xacefff)
+  const color=new T.Color()
+  const batches=ring.children.filter(m=>m.material===feed)
+  for(const m of batches)m.material=lamps
+  batches.push(spill)
+  const gap=(start+2*Math.PI-finish)/2,center=start-gap
+  const lights=batches.map(mesh=>{
+    const m=mesh.instanceMatrix.array
+    const distance=Float32Array.from({length:mesh.count},(_,i)=>{
+      const a=Math.atan2(m[i*16+14],(zone?-1:1)*m[i*16+12])
+      const arc=Math.acos(Math.cos(a-center))
+      return T.MathUtils.clamp((arc-gap)/(Math.PI-gap),1/count,1-1/count)
+    })
+    mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+    return {mesh,distance}
+  })
+  let sweeping=false
+  return wave=>{
+    if(wave?.zone!==zone){
+      lamps.color.copy(feed.color)
+      spill.material.color.copy(feed.color)
+      spill.visible=feed.color.r>0
+      if(!sweeping)return
+      // A skip can interrupt any bay, including on a slot change.
+      for(const {mesh} of lights){
+        mesh.instanceColor.array.fill(1)
+        mesh.instanceColor.needsUpdate=true
+      }
+      sweeping=false
+      return
+    }
+    sweeping=true
+    lamps.color.setScalar(1)
+    spill.material.color.setScalar(1)
+    spill.visible=true
+    const p=T.MathUtils.clamp(wave.progress,0,1)
+    const tail=T.MathUtils.smoothstep(1-p,0,.04)
+    for(const {mesh,distance} of lights){
+      for(let i=0;i<distance.length;i++){
+        const bays=(p-distance[i])*count/2
+        const on=T.MathUtils.smoothstep(bays,-.45,.45)
+        const flare=tail*(1-T.MathUtils.smoothstep(bays,0,4))
+        color.copy(blue).lerp(edge,flare).lerp(red,1-on)
+        if(mesh===spill)color.multiplyScalar(1+on*flare*2)
+        mesh.setColorAt(i,color)
+      }
+      mesh.instanceColor.needsUpdate=true
+    }
+  }
+}
+
 function barrier(root,palette,zone){
   const cx=zone?eastX:0
   const ring=group(root,zone?'Echo containment ring':'Tranquility containment ring',cx)
@@ -167,6 +253,11 @@ function barrier(root,palette,zone){
   const count=176,step=(finish-start)/count,r=radius+.58
   const width=2*r*Math.sin(step/2),offset=r*Math.cos(step/2)
   const paint=zone?0xb97642:0x417681
+  const spill=wallSpill(count)
+  ring.add(spill)
+  const size=new T.Vector3(width-.86,3.4,1)
+  const cap=new T.Matrix4().makeRotationX(-Math.PI/2).scale(new T.Vector3(width*1.21,12,1))
+  const transform=new T.Matrix4()
   // Each bay is a chord. The two short ends meet the train clearance
   // envelope at exactly the same heights regardless of angle around the ring.
   for(let chunk=0;chunk<8;chunk++){
@@ -174,6 +265,15 @@ function barrier(root,palette,zone){
     for(let i=chunk*22;i<(chunk+1)*22;i++){
       const angle=start+(i+.5)*step
       const t=zone?Math.PI-angle:angle
+      for(const side of [-1,1]){
+        const d=offset+side*.754
+        transform.makeRotationY(side*Math.PI/2-t).scale(size)
+        transform.setPosition(Math.cos(t)*d,9.94,Math.sin(t)*d)
+        spill.setMatrixAt(2*i+(side>0?1:0),transform)
+      }
+      transform.makeRotationY(Math.PI/2-t).multiply(cap)
+      transform.setPosition(Math.cos(t)*offset,12.16,Math.sin(t)*offset)
+      spill.setMatrixAt(2*count+i,transform)
       at(Math.cos(t)*offset,0,Math.sin(t)*offset,Math.PI/2-t,()=>{
         const u=width/2
         box(0,5.51,0,width+.038,11.9,1.18,panelTints[zone][(i*7+Math.floor(i/5))%3],'panels')
@@ -181,10 +281,13 @@ function barrier(root,palette,zone){
         box(0,1.53,0,width+.06,.25,1.72,steel)
         box(0,9.94,0,width+.06,.88,1.39,paint)
         box(0,9.94,0,width-2.34,.52,1.44,basalt)
-        box(0,9.94,0,width-2.71,.31,1.49,0xffffff,'lit')
+        box(0,9.94,0,width-2.71,.42,1.49,0xffffff,'lit')
         box(0,10.47,0,width+.06,.095,1.44,white)
         box(0,11.52,0,width+.09,.49,2.05,dark)
         box(0,11.89,0,width+.06,.27,1.74,silver)
+        // A recessed strip on the catwalk cap stays legible from above.
+        box(0,12.05,0,width-1.94,.09,1.22,basalt)
+        box(0,12.11,0,width-2.31,.06,.89,0xffffff,'lit')
         box(0,13.67,0,width+.02,.078,.078,steel)
         // The two jambs replace the boundary post at the rail opening.
         if(i===(zone?count-1:0))return
@@ -221,6 +324,7 @@ function barrier(root,palette,zone){
     }
     build()
   }
+  return ringCircuit(ring,palette.lit[zone],spill,zone,start,finish,count)
 }
 
 function tracks(root,palette){
@@ -459,13 +563,14 @@ export function makeRailLandscape(){
   palette.panels.name='Facing'
   tracks(root,palette)
   cutting(root,palette)
-  const portals=[0,1].map(i=>{
-    barrier(root,palette,i)
-    return portal(root,palette,i)
-  })
+  const circuits=[0,1].map(i=>barrier(root,palette,i))
+  const portals=[0,1].map(i=>portal(root,palette,i))
   root.userData.gates=portals.map(p=>p.state)
-  root.userData.update=(q,time=0,power,restarted)=>{
-    for(const gate of portals)gate.update(q,time,power,restarted)
+  root.userData.update=(q,time=0,power,restarted,wave)=>{
+    for(let i=0;i<portals.length;i++){
+      portals[i].update(q,time,power,restarted)
+      circuits[i](power?.[i]===false?null:wave)
+    }
   }
   root.userData.update(null,0,[false,false])
   return root

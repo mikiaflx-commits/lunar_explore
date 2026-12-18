@@ -21,11 +21,11 @@ const power={rooms:[[-2.17,2.17,-12.5,-.76],[-7.76,7.76,-19.9,-10.78]]}
 const epsilon=.0001
 // Fixed glass has the same collision as the steel. The only crossing
 // during maintenance is the side hatch. Lifting restores the full deck.
-function partition(type,breached=true){
+function partition(type){
   const base=plans[type]||power
   const {x,z,half}=bulkheads[type],front=[],rear=[],pass=[]
   const north=z-shieldMargin,south=z+shieldMargin
-  const rooms=breached&&type==='ice'?[...base.rooms,...breachRooms]:base.rooms
+  const rooms=type==='ice'?[...base.rooms,...breachRooms]:base.rooms
   for(const [l,r,a,b] of rooms){
     if(b>south)front.push([l,r,Math.max(south,a),b])
     if(a<north)rear.push([l,r,a,Math.min(north,b)])
@@ -35,18 +35,19 @@ function partition(type,breached=true){
   const locked=[...front,...rear]
   // A depressurized entrance is a continuous walkable passage. The short
   // overlap at either end prevents tunnelling through a side jamb.
-  return {vented:{...base,rooms:[...locked,[-.94,.94,-1.17,4.66]]},
-    locked:{...base,rooms:locked},side:{...base,rooms:[...locked,...pass]},raised:{...base,rooms},
-    front}
+  const chamber=[-.94,.94,-1.17,4.66]
+  function variants(extras){
+    return {locked:{...base,rooms:[...locked,...extras]},side:{...base,rooms:[...locked,...pass,...extras]},
+      raised:{...base,rooms:[...rooms,...extras]}}
+  }
+  return {...variants([]),vented:variants([chamber]),front}
 }
-const sealedIce=partition('ice',false)
 const sections=Object.fromEntries(Object.keys(bulkheads).map(key=>[key,partition(key)]))
 // A guide can plan a route as soon as the drive starts. The suit and
 // camera wait for actual clearance before crossing a moving door.
 export function planFor(s,live=false){
   const layout=sections[s.type]||sections.power
-  if(openLock(s))return layout.vented
-  const parts=s.type==='ice'&&(s.pressurized||s.pumping)?sealedIce:layout
+  const parts=openLock(s)?layout.vented:layout
   const motor=live?s.shield?.userData:null
   if(s.repaired&&(!motor||motor.lift>=1))return parts.raised
   if(s.maintenance===false||motor?.progress<1)return parts.locked
@@ -96,7 +97,7 @@ export function canUse(s,p,id){
 export function safeDeckPosition(s,p){
   const x=p.x-s.x,z=p.z-s.z
   if(insideDeck(x,z,false,s)&&!(s.maintenance===false&&isBeyond(s,p)))return {x:p.x,z:p.z}
-  const layout=s.type==='ice'&&(s.pressurized||s.pumping)?sealedIce:sections[s.type]
+  const layout=sections[s.type]
   const rooms=s.maintenance===false?layout.front:planFor(s).rooms
   let best,dist=Infinity
   for(const [l,r,a,b] of rooms){

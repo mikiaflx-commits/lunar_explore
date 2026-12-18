@@ -56,6 +56,12 @@ function guidance(g,st,info){
   const lockHelp=t('左键或 E 开门，走进闸室中央，再按一次，关门调压。等另一道门打开后走出去。','Click or press E to open the door. Walk into the middle of the airlock, press again to seal it and equalize pressure, then walk through the other door.')
   if(g.cycling)return '<b>'+lockMessage(g.cycling,player)+'</b>　'+lockHelp
   if(g.indoor?.powered===false)return t('气闸是敞开的。原路走到室外，再按 H 引导到发电站。','Walk outside through the open airlock. Press H again for guidance to the generator.')
+  if(g.indoor?.type==='ice'){
+    if(!g.indoor.iceFault)return t('到走廊终端尝试恢复加压。','Attempt to restore pressure at the corridor console.')
+    if(!g.indoor.maintenance)return t('制氧机故障。在走廊终端选择「真空检修」，从侧门进入。','Oxygen generator offline. Select Vacuum service at the corridor console and use the side hatch.')
+    if(g.indoor!==st)return t('主气闸和检修通道均敞开。回到月球车可以补氧。','Both the main airlock and the gallery are open. Refill at the rover.')
+    return t('按 M 查看应急氧瓶和主控终端。修好冷却管后，舱内仍为真空。','Find the emergency bottles and controls on the deck map. The cabin stays in vacuum after coolant repairs.')+(info?' '+info.hint:'')
+  }
   if(g.indoor?.pressurized===false)return t('走廊仍是真空。到屏蔽门前的走廊终端恢复加压，等舱压稳定，再进入维修模式。','The corridor is in vacuum. Restore pressure at the console before the bulkhead. Wait for a stable reading and enter maintenance mode.')
   if(!st)return t('地月通信已恢复。收集八份日志，解锁来自家的私人电文。','Earth is back online. Read all eight journals to unlock a private message from home.')
   if(g.indoor===st&&!st.maintenance)return t('在地图上选择「走廊终端」，抵达后按 E 进入维修模式。玻璃窗密封固定，请从侧门进入。设备修好后屏蔽门自动升起。','Choose Corridor console on the deck map. Press E there to enter maintenance mode. The window is sealed. Use the side door until repairs raise the bulkhead.')
@@ -66,12 +72,12 @@ function guidance(g,st,info){
   if(dest.plant)return t('进入发电站南侧的露天通道，在手动启动台按 E。全程使用宇航服供氧。','Enter the outdoor aisle from the south. Press E at the manual starter. Your suit supplies oxygen here.')
   if(dest.car)return t('冰井站与授时站的作业区只允许车辆通过。按 R 召回月球车，靠近后左键上车。','Only a rover can enter the work yards at the Ice Well and Time Lab. Press R to call it, approach and click to board.')
   if(g.drive&&atGate(player.x,player.z))return t('请继续向前驶离门区，再刹车。门区内禁止下车。','Drive clear of the gate before braking. You cannot dismount in the gate zone.')
-  if(dest.gate&&!dest.gate.restarted)return t('车辆通道常开。辅助驾驶停在门前，按住 W 穿过后，按空格刹车。','The vehicle gate is open. At the stop, hold W to cross, then brake with Space.')
+  if(dest.gate&&!dest.gate.repaired)return t('车辆通道常开。辅助驾驶停在门前，按住 W 穿过后，按空格刹车。','The vehicle gate is open. At the stop, hold W to cross, then brake with Space.')
   if(dest.gate)return t('驶向'+dest.name+'。辅助驾驶会停在门前。等两侧门扇退到底、指示灯变绿后，按住 W 约 2.5 秒穿过，用空格刹车。','Approach '+dest.name+'. Autodrive stops short of the gate. Wait for both panels to retract and the lights to turn green, then hold W for about 2.5 seconds and brake with Space. ')+
     (dest.leaving?t('出门后按 H 继续辅助驾驶。','Press H outside to continue with autodrive.'):t('驶入院内后左键下车。','Click to dismount in the yard.'))
   if(!g.drive&&range(player,dest)>130)return t('目的地较远。按 R 召车，靠近后按 E 上车。若步行氧量不足，引导会先带你去月球车。','Long trip. Call a rover with R and press E nearby to board. Guidance goes to the rover first if your suit lacks oxygen for the walk.')
   if(dest.rail)return t('将月球车停在车站南侧，步行靠近接驳口，按 E 使用检修台或调度列车。只有列车能穿越两区之间的防护墙。','Park south of the platform. Approach the transfer lock on foot and press E to repair or dispatch the train. Only the train can pass the ring walls.')
-  if(st.type==='ice'&&!st.pressurized)return t('可经检修通道或敞开的主气闸入内。加压后，破口自动封闭，请从主气闸离开。','Enter via the gallery or open airlock. Restoring pressure seals the breach. Exit through the airlock.')
+  if(st.type==='ice'&&!st.pressurized)return t('可经检修通道或敞开的主气闸入内。留意宇航服氧量。','Enter via the gallery or open airlock. Check your suit oxygen.')
   if(st.pressurized===false)return t('从敞开的气闸走到屏蔽门。用走廊终端恢复加压，供氧正常后再开启侧门。','Walk through the open airlock to the bulkhead. Restore pressure at the corridor console before opening the side hatch.')
   return t('跟随橙色标记前往'+st.name+'南侧。','Follow the orange marker to the south side of '+st.name+'. ')+(g.drive?t('在停车区刹车，左键下车。','Brake in the parking area and click to dismount. '):'')+lockHelp
 }
@@ -153,7 +159,7 @@ export function dialogs(g,act){
       syncFullscreen()
     }else if(name==='failed'){
       const speed=(Math.abs(g.exitSpeed)*3.6).toFixed(1)+' km/h'
-      const cause=g.failure==='fall'?t('跳车撞击 · ','Impact on dismount · ')+speed:t('缺氧 · 主氧罐耗尽','Hypoxia · Oxygen depleted')
+      const cause=g.failure==='crash'?t('月球车碰撞　·　','Rover collision · ')+speed:g.failure==='fall'?t('跳车撞击 · ','Impact on dismount · ')+speed:t('缺氧 · 主氧罐耗尽','Hypoxia · Oxygen depleted')
       title(t('生命体征丢失','VITAL SIGNAL LOST'),t('任务失败','Mission failed'),
         '<div class="flatline"><b>HP　0%</b><svg viewBox="0 0 300 48" aria-hidden="true"><path d="M0 26H16L22 22L28 26H41L46 34L50 4L57 44L63 25H82L96 21L109 26H300"/></svg></div>'+
         '<strong>'+cause+'</strong><p>'+t('复活后回到本区安全点，生命值和氧气补满。保留调查进度、维修状态及剩余物资。','Revive in this basin with full health and oxygen. Evidence, repairs and remaining supplies carry over.')+'</p>'+
@@ -168,7 +174,7 @@ export function dialogs(g,act){
       const aim=g.stage===1&&!g.aimReady?t('先把天线调至方位角 348.9°、仰角 13.5°，确认锁定。','First lock the dish at azimuth 348.9° and elevation 13.5°. '):''
       title(t('舱外协助　 /　 ','EVA ASSIST   /   ')+fmt(Math.min(g.stage+1,stations.length)),railObjective(g)||(st?st.mission:t('任务完成','Mission complete')),
         note(t('下一步','Next step'),guidance(g,st,info))+
-        (g.indoor?.type==='ice'?note(t('制氧机损坏 · 剩余 '+g.cans+' 瓶','O₂ offline · '+g.cans+' bottles left'),t('主制氧机损坏。加压后由备用管线供氧。','Electrolyzer damaged. Reserve oxygen comes online after pressurization.'),true):'')+
+        (g.indoor?.type==='ice'?note(t('制氧机损坏 · 剩余 '+g.cans+' 瓶','O₂ offline · '+g.cans+' bottles left'),t('舱内始终没有氧气。每瓶可补充 50% 的宇航服氧量。','The cabin stays in vacuum. Each bottle restores 50% of suit capacity.'),true):'')+
         '<p class="fine">'+t('菜单暂停耗氧。缺氧持续扣血，跳车车速越快伤害越大。方向键、WASD 或左键取消引导。','Menus pause oxygen use. An empty tank drains health. Faster exits cause more injury. Arrows, WASD or a click cancel guidance.')+'</p>'+
         (hint&&info?note(t('终端答案','Solution'),aim+info.answer,true):'')+
         (!g.train?.aboard?row(btn('rescue',t('本区应急救援','Local rescue')),!g.indoor&&!g.drive&&!g.cycling?btn('call',t('召回月球车　R','Call rover · R')):''):'')+
@@ -217,7 +223,7 @@ export function dialogs(g,act){
     const state=g.puzzles[type]??={}
     const result=puzzleInput(type,state,a)
     if(result.success){
-      act.solved(type)
+      if(act.solved(type))return true
       if(type==='train'||type==='eastRail'){open('dispatch');return true}
       if(g.stage===stations.length)open('end')
       else close()

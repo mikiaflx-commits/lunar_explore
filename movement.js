@@ -6,13 +6,14 @@ import {free,atGate,tickGates,getRoute,callRover} from './drive.js'
 import {driveable,yard,iceSite,breach,inBreach,breachRoute} from './sites.js'
 import {lockControl,lockSpace} from './airlock.js'
 import {zoneAt,zoneClear} from './zones.js'
+import {advanceRover,crashDamage,roverContact} from './roverCollision.js'
 import {platform,inCar} from './rail.js'
 const PI=Math.PI
-export function movement(g,sound,toast,onDismount){
+export function movement(g,sound,toast,onDismount,onCrash){
   const keys=new Set(),stick={x:0,z:0},lock=lockControl(g,p,sound,toast)
-  let jumpSpeed=0,arrival
+  let jumpSpeed=0,arrival,contactPoint
   function release(){keys.clear();stick.x=stick.z=0;document.querySelector('#stick i').style.transform='none'}
-  function stop(){g.path=null;g.speed=g.steer=0;jumpSpeed=p.dy=0;release()}
+  function stop(){contactPoint=null;g.path=null;g.speed=g.steer=0;jumpSpeed=p.dy=0;release()}
   function getOff(){
     if(atGate(r.x,r.z)){toast(t('请先驶离门区，再下车。','Clear the gate before getting out.'));return}
     for(const d of [2.35,3.1,4.2,5])for(const a of [PI/2,-PI/2,PI,0,PI*.75,-PI*.75,PI*.25,-PI*.25]){
@@ -130,7 +131,7 @@ export function movement(g,sound,toast,onDismount){
     return null
   }
   function follow(dt){
-    const b=g.path[0],dist=range(p,b),speed=g.indoor||arrival.entering||arrival.exiting?3.1:g.drive?11:5.6
+    const b=g.path[0],dist=range(p,b),speed=b.pullOut?2:g.indoor||arrival.entering||arrival.exiting?3.1:g.drive?11:5.6
     if(dist>.001){
       const h=heading(p,b),q=Math.min(1,speed*dt/dist)
       const x=p.x+(b.x-p.x)*q,z=p.z+(b.z-p.z)*q
@@ -140,13 +141,13 @@ export function movement(g,sound,toast,onDismount){
         return
       }
       if(g.drive){
-        if(!driveable(x,z)||atGate(x,z)){stop();toast(t('安全制动，请手动驶离障碍。','Safety brake. Steer clear of the obstacle.'));return}
-        r.x=x;r.z=z;r.yaw=h
+        if(atGate(x,z)||(b.pullOut?roverContact(x,z,r.yaw):!driveable(x,z))){stop();toast(t('安全制动，请手动驶离障碍。','Safety brake. Steer clear of the obstacle.'));return}
+        r.x=x;r.z=z;if(!b.pullOut)r.yaw=h
       }
       p.x=x;p.z=z;p.body=h;p.yaw+=delta(h,p.yaw)*Math.min(1,dt*7)
       p.pitch+=(resetPitch-p.pitch)*Math.min(1,dt*5)
     }
-    g.speed=speed
+    g.speed=b.pullOut<0?-speed:speed
     if(dist<=speed*dt+.001)g.path.shift()
     if(!g.path.length){
       stop();p.yaw=p.body=arrival.yaw
@@ -155,7 +156,7 @@ export function movement(g,sound,toast,onDismount){
       if(arrival.passage){toast(t('通道塌方 · 沿橙色箭头绕行，或按 E','Cave-in · Follow the amber arrows or press E'),3);return}
       if(arrival.exiting||arrival.entering)return
       if(g.indoor===iceSite&&Math.abs(p.z-iceSite.z-breach.inside)<.01&&Math.abs(p.x-iceSite.x-breach.x)<.01){toast('',0);return}
-      toast(arrival.gate&&g.restarted?.[0]===false?t('车辆通道常开 · 按住 W 穿过，空格刹车','Vehicle lane open · W to cross, Space to brake'):arrival.gate?t('等南门亮绿灯，再按住 W 穿过，用空格刹车。','Wait for the green gate light, then hold W. Space to brake.'):g.drive?t('已到停车区　·　点击左键下车','Parked · Click to dismount'):t('已到达　·　左键或 E 交互','Arrived · Click or press E'),3)
+      toast(arrival.gate&&!arrival.gate.repaired?t('车辆通道常开 · 按住 W 穿过，空格刹车','Vehicle lane open · W to cross, Space to brake'):arrival.gate?t('等南门亮绿灯，再按住 W 穿过，用空格刹车。','Wait for the green gate light, then hold W. Space to brake.'):g.drive?t('已到停车区　·　点击左键下车','Parked · Click to dismount'):t('已到达　·　左键或 E 交互','Arrived · Click or press E'),3)
     }
   }
   function openEntrance(x,z){
@@ -196,11 +197,23 @@ export function movement(g,sound,toast,onDismount){
       if(brake)g.speed*=Math.max(0,1-dt*10)
       if(Math.abs(g.speed)<.025)g.speed=0
       const d=g.steer*dt*(g.speed<-.3?-1:1)*(1.42-.052*Math.abs(g.speed))
-      r.yaw+=d;p.yaw+=d
+      const yaw=r.yaw
+      const hit=advanceRover(r,g.speed*dt,d)
+      p.x=r.x;p.z=r.z;p.yaw+=r.yaw-yaw
       if(g.speed&&!g.lookTime&&!lr)p.yaw+=delta(r.yaw,p.yaw)*Math.min(1,dt*3)
-      const ax=r.x+Math.sin(r.yaw)*dt*g.speed,az=r.z-Math.cos(r.yaw)*dt*g.speed
-      if(driveable(ax,az)){p.x=r.x=ax;p.z=r.z=az}
-      else if(g.speed){g.speed=0;toast(t('安全制动　·　请倒车或下车步行','Safety brake · Reverse or exit'),1.4)}
+      if(contactPoint&&range(r,contactPoint)>.4)contactPoint=null
+      if(hit&&g.speed){
+        const speed=Math.abs(g.speed)
+        g.speed=0
+        if(!contactPoint){
+          contactPoint={x:r.x,z:r.z}
+          if(hit.barrier)toast(t('安全制动 · 轨道或围墙边界','Safety brake · Rail or perimeter'),1.4)
+          else{
+            const damage=crashDamage(speed,hit.incidence)
+            if(damage)onCrash?.(speed,damage)
+          }
+        }
+      }
       return
     }
     const run=keys.has('ShiftLeft')||keys.has('ShiftRight')

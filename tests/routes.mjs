@@ -8,6 +8,7 @@ import {doorTime,doorTravel,warningColor} from '../doorMotion.js'
 const result=await build({
   stdin:{resolveDir:fileURLToPath(new URL('../',import.meta.url)),contents:`
     export * from './sites.js'
+    export {syncStations} from './systems.js'
     export {makeStation,makePerimeter} from './station.js'
     export {Raycaster,Vector3} from 'three'
     export {saveBank} from './saves.js'
@@ -20,7 +21,7 @@ const result=await build({
   format:'esm',bundle:true,platform:'node',loader:{'.jpg':'empty'},write:false
 })
 const {
-  stations,depots,breach,inBreach,radius,iceSite,lockControl,lockSpace,saveBank,walkable,driveable,yard,gatePoint,route,
+  syncStations,stations,depots,breach,inBreach,radius,iceSite,lockControl,lockSpace,saveBank,walkable,driveable,yard,gatePoint,route,
   breachRooms,breachPath,breachRoute,restoreBreach,makeStation,makePerimeter,Raycaster,Vector3,
   player:p,rover:r,range,nearRover,free,atGate,tickGates,callRover,travelGoal,getRoute,
   insideDeck,planFor,deckFor,deckRoute,eastX,zoneAt,stops,trackZ,
@@ -186,6 +187,25 @@ for(const site of stations){
 }
 console.log(indoors+' interior routes sampled across '+stations.length+' decks and all five interactions.')
 
+// The two small gates recover independently even if the depot was reset
+// early. A coolant repair also enables the Ice Well gate in vacuum.
+const fixtures=stations.map(s=>({...s}))
+for(const restart of [false,true])for(const stage of [2,3,4]){
+  const g={stage,power:[true,false],restarted:[restart,false],air:stations.map(s=>s.id),iceFault:true,maintenance:[],lamps:{},drive:false}
+  syncStations(g,fixtures)
+  for(const yard of depots){
+    yard.gate=1
+    yard.on=true
+    yard.repaired=fixtures.find(s=>s.type===yard.type).repaired
+  }
+  tickGates(g,doorTime.yardGate/2,idle)
+  assert.deepEqual(depots.map(s=>s.gate),[stage>2?.5:1,stage>3?.5:1])
+  tickGates(g,doorTime.yardGate/2,idle)
+  assert.deepEqual(depots.map(s=>s.gate),[Number(stage<3),Number(stage<4)])
+  assert.equal(g.restarted[0],restart)
+}
+console.log('Yard gates follow individual repairs, with and without rail service.')
+
 // A person cannot trigger or walk through the vehicle gate even if it is
 // fully open. A rover must approach the gate, wait, and cross at the opening.
 for(const site of depots){
@@ -264,7 +284,7 @@ function testPath(stage,drive,destination){
   if(crossing&&drive){
     const depot=site||target
     assert.equal(goal.gate,depot)
-    assert.equal(gate,true)
+    assert.equal(gate,depot)
     assert.ok(range(stop,gatePoint(depot,!!site))<.001)
     assert.equal(yaw,site?Math.PI:0)
   }else if(crossing){
@@ -273,7 +293,7 @@ function testPath(stage,drive,destination){
     assert.ok(Math.abs(Math.sin(yaw)-(r.x-stop.x)/range(stop,r))<1e-6)
   }else if(change||target.rail){
     assert.deepEqual(goal,platform(zone))
-    assert.equal(gate,false)
+    assert.equal(gate,undefined)
     assert.equal(yaw,0)
     assert.ok(Math.abs(stop.x-stops[zone])<=1.401)
     if(drive){

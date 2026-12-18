@@ -3,11 +3,12 @@ import {createLobby} from './lobby.js'
 import {saveBank} from './saves.js'
 import {treasures} from './treasures.js'
 import {yard,depots,inBreach} from './sites.js'
+import {playback} from './sequence.js'
 import {openingFilm} from './intro.js'
 import {lockMessage} from './airlock.js'
 import {callRover,travelGoal,atGate} from './drive.js'
 import {plants} from './plants.js'
-import {newGrid,openLock,fillCabin,sealTime,fillTime,airLevel,canService} from './systems.js'
+import {newGrid,openLock,requestPressure,fillCabin,sealTime,fillTime,airLevel,canService} from './systems.js'
 import {exitDamage,oxygenRate,stepSuit,onSupply,roomGoal,syncStations,validLamp} from './systems.js'
 import {deckMap,deckFor,safeDeckPosition,canUse,lifting} from './deck.js'
 import {presets} from './lighting.js'
@@ -19,7 +20,7 @@ import {mouseLook} from './mouse.js'
 import {fullscreen} from './fullscreen.js'
 import {drawCompass,drawRadar} from './navigation.js'
 import {dialogs,$,icon,key} from './dialogs.js'
-import {railState,railObjective,railParking,trainSpeed,trainX,advanceTrain,advanceDock,depart,disembark,nearExit,platformNear,transitTime,railPhase,door,gateProgress} from './rail.js'
+import {railState,railObjective,railParking,trainSpeed,trainX,advanceTrain,advanceDock,wallTime,depart,disembark,nearExit,platformNear,transitTime,railPhase,door,gateProgress} from './rail.js'
 import {zoneAt,stops,trackZ} from './zones.js'
 import {AudioSystem} from './audio.js'
 import {createRadio} from './radio.js'
@@ -29,9 +30,9 @@ const bank=saveBank(),audio=new AudioSystem(),world=$('world')
 const sound=name=>audio.play(name)
 const radio=createRadio(audio)
 const spawn={...p},parking={...r}
-const defaults=()=>({...newGrid(),here:p,train:railState(),found:[],puzzles:{},extras:{},heard:[],taken:[],read:[],cans:2,lookTime:0,tank:false,health:100,failure:'',exitSpeed:0,maintenance:[],lamps:{},aimReady:false,stage:0,elapsed:0,active:false,first:false,indoor:null,cycling:null,sealing:null,speed:0,steer:0,drive:false,oxygen:100,path:null,drag:false})
+const defaults=()=>({...newGrid(),here:p,train:railState(),found:[],puzzles:{},extras:{},heard:[],taken:[],read:[],cans:2,lookTime:0,tank:false,health:100,failure:'',exitSpeed:0,maintenance:[],lamps:{},aimReady:false,stage:0,elapsed:0,active:false,first:false,sequence:null,indoor:null,cycling:null,sealing:null,speed:0,steer:0,drive:false,oxygen:100,path:null,drag:false})
 const g={...defaults(),slot:null,menu:'',muted:false,music:true}
-let scene,antenna,film,time=0,toastEnd=0,nextAuto=15
+let scene,antenna,film,restartFilm,time=0,toastEnd=0,nextAuto=15
 Object.defineProperty(g,'captions',{get:()=>radio.captions})
 Object.defineProperty(g,'voices',{get:()=>radio.enabled})
 Object.defineProperty(g,'track',{get:()=>audio.trackName()})
@@ -54,7 +55,7 @@ function updateStations(animateRepair=false){
     c.s.obj.userData.setPressure(c.pressure)
   }
   for(const s of depots){
-    if(!s.restarted){s.gate=1;s.on=true}
+    if(!s.repaired){s.gate=1;s.on=true}
     s.perimeter.userData.setOpen(s.gate)
   }
   const linked=g.stage===stations.length
@@ -72,16 +73,13 @@ function solved(type){
   if(type===plants[zone].id){
     if(g.drive||g.indoor||g.train.aboard||range(p,plants[zone])>2.8)return
     g.power[zone]=true
-    updateStations();save();sound('solved')
-    toast(plants[zone].name+t(' · 已接入应急供电',' · Emergency grid online'),4)
-    return
+    return startSequence('grid')
   }
   if(type==='train'||type==='eastRail'){
     if(!g.power[zone]||g.restarted[zone]||!platformNear(p,zone))return
     g.restarted[zone]=true
     g.train.fixed=true;g.train.unlock=0;g.train.seal=1
-    updateStations();save();sound('solved');sound('platform')
-    return
+    return startSequence('rail')
   }
   if(!g.indoor?.maintenance||g.indoor!==stations[g.stage]||type!==g.indoor.type)return
   // Old guidance messages must not reappear when the console closes.
@@ -89,6 +87,44 @@ function solved(type){
   g.stage++;save();updateStations(true);sound('lift')
   if(g.stage<stations.length){sound('solved');return}
   sound('victory')
+}
+function showSequence(){
+  ctrl.stop()
+  radio.stop()
+  g.menu='sequence'
+  $('modal').hidden=true
+  $('hud').hidden=true
+  $('loading').hidden=true
+  restartFilm.start(g)
+}
+function startSequence(kind){
+  g.sequence={kind,zone:g.train.zone,elapsed:0}
+  updateStations()
+  save()
+  sound('solved')
+  showSequence()
+  return true
+}
+function finishSequence(){
+  if(!g.sequence)return
+  const rail=g.sequence.kind==='rail'
+  if(rail)advanceDock(g.train,wallTime)
+  audio.stopDoor()
+  $('sequence').hidden=true
+  g.sequence=null
+  updateStations()
+  save()
+  $('hud').hidden=false
+  toast('',0)
+  scene.render(0,time,g)
+  hud()
+  if(rail){
+    ui.open('dispatch')
+    sound('enter')
+  }else{
+    ui.close()
+    toast(plants[g.train.zone].name+t(' · 已接入应急供电',' · Emergency grid online'),3)
+  }
 }
 function storyAudio(){
   if(g.stage!==stations.length)return
@@ -107,15 +143,22 @@ function fail(cause){
   save()
 }
 function dismounted(speed){
-  const loss=exitDamage(speed)
+  applyImpact('fall',speed,exitDamage(speed))
+}
+function crashed(speed,damage){
+  sound('crash')
+  if(damage>0)applyImpact('crash',speed,damage)
+}
+function applyImpact(cause,speed,loss){
   g.exitSpeed=speed
   g.health=Math.max(0,g.health-loss)
-  if(!g.health){fail('fall');return}
-  sound('impact')
+  if(!g.health){fail(cause);return}
+  if(cause==='fall')sound('impact')
   $('injury').classList.remove('hit')
   void $('injury').offsetWidth
   $('injury').classList.add('hit')
-  toast(t('跳车受伤','Hard landing')+'   −'+loss+' HP',2.2)
+  const label=cause==='crash'?t('月球车碰撞','Rover collision')+' · '+Math.round(speed*3.6)+' km/h':t('跳车受伤','Hard landing')
+  toast(label+'   −'+loss+' HP',2.2)
   save()
 }
 function rescue(revive=false){
@@ -142,7 +185,7 @@ function rescue(revive=false){
   toast(t('应急救援已将你和月球车送回着陆点，氧气补满，任务进度保留。','Rescued with your rover. Oxygen restored and progress kept.'),6);sound('radio')
 }
 function reset(){launch(g.slot,true)}
-const ctrl=movement(g,sound,toast,dismounted)
+const ctrl=movement(g,sound,toast,dismounted,crashed)
 const mouse=mouseLook(world,g,look)
 const toggleFullscreen=fullscreen()
 const ui=dialogs(g,{release:ctrl.release,resume:mouse.resume,solved,sound,reset,save,storyAudio,voice:(scene,id)=>radio.play(scene,id),stopVoice:radio.stop})
@@ -170,6 +213,7 @@ function launch(slot,newGame){
   updateStations()
   if(g.indoor&&!g.cycling)Object.assign(p,safeDeckPosition(g.indoor,p))
   if(!antenna)antenna=createAntenna(g,scene,audio,onAim)
+  if(g.sequence){showSequence();return}
   if(newGame){save();showIntro()}
   else{
     toast(t('已读取存档 ','Loaded save ')+String(slot+1).padStart(2,'0'))
@@ -323,10 +367,9 @@ function action(a){
   }
   if(a==='pressurize'){
     const s=g.indoor
-    if(g.menu!=='lights'||!s?.powered||s.pressurized||g.filling!=null||!canUse(s,p,'lights'))return
+    if(g.menu!=='lights'||!s||!canUse(s,p,'lights')||!requestPressure(g))return
     ctrl.stop()
-    g.filling=0
-    syncStations(g,stations);save();sound('airlock');ui.open('lights')
+    syncStations(g,stations);save();sound(s.iceFault?'error':'airlock');ui.open('lights')
     return
   }
   if(a==='maintenance'||a.startsWith('lamp')){
@@ -403,6 +446,11 @@ addEventListener('keydown',e=>{
   }
   if(g.menu==='home'||g.menu==='collection'){
     if(!e.repeat)lobby.keydown(e,code)
+    return
+  }
+  if(g.menu==='sequence'){
+    e.preventDefault()
+    if(!e.repeat&&['Escape','Space','Enter'].includes(code)){audio.unlock();finishSequence()}
     return
   }
   if(g.menu==='intro'){
@@ -524,7 +572,7 @@ function fieldVoice(){
   if(!g.active||g.cycling||radio.busy||g.oxygen<35||g.stage>=stations.length)return
   const here=g.indoor
   if(g.train.aboard)return
-  if(here&&!here.pressurized)return
+  if(here&&!here.pressurized&&!here.maintenance)return
   const cue=here?(here===stations[g.stage]?here.type:null):g.drive?'rover':g.stage===0&&g.elapsed>1?'call':null
   if(!cue||g.heard.includes(cue))return
   g.heard.push(cue)
@@ -536,6 +584,7 @@ function update(dt){
   if(g.active&&g.stage<stations.length)g.elapsed+=dt
   if(advanceTrain(g.train,dt,p,r,sound,g.restarted)){sound('enter');sound('pressure');save()}
   ctrl.move(dt)
+  if(g.menu==='failed')return
   const result=stepSuit(g,dt)
   if(!g.health){fail('oxygen');return}
   if(result==='empty'){
@@ -628,6 +677,7 @@ function hud(){
     lifting(inside)?t('屏蔽门上升中','Bulkhead rising'):!s?t('任务完成 · 自由探索','Free exploration'):
     inPassage?t('检修通道 · 失压','Passage · Vacuum'):
     inside?.pumping?t('正在加压','Pressurizing')+' · '+Math.round(airLevel(g.filling)*101.3)+' kPa':
+    inside?.iceFault?inside.maintenance?t('真空检修 · 0 kPa','Vacuum service · 0 kPa'):t('加压失败 · 走廊终端','Pressure fault · Corridor console'):
     vacuum?!inside.powered?t('无电源 · 0 kPa','No power · 0 kPa'):t('0 kPa · 走廊终端恢复加压','0 kPa · Restore at corridor console'):
     inside===s&&!s.maintenance?t('走廊终端 · 进入维修模式','Corridor console · Maintenance'):
     inside===s?t('前往主控台 · M 舱内地图','Console · M for deck map'):
@@ -700,6 +750,11 @@ function frame(timestamp){
   radio.sync(g.menu,document.hidden)
   const dt=clamp((timestamp-last)/1000,.0001,.29)
   last=timestamp
+  if(g.menu==='sequence'){
+    if(document.hidden)audio.stopDoor()
+    else restartFilm.update(g,dt)
+    paused=false;requestAnimationFrame(frame);return
+  }
   const dockActive=g.train.unlock!=null&&(!g.menu||g.menu==='dispatch')
   const liftActive=(g.menu==='end'||g.menu==='message'||g.menu==='story')&&lifting(g.indoor)
   const airActive=g.filling!=null&&(!g.menu||g.menu==='lights')
@@ -763,11 +818,13 @@ try{
   // Resizing clears the WebGL buffer. Paused screens need a fresh backdrop
   // without advancing the simulation, the airlock or the train.
   addEventListener('resize',()=>{
+    if(g.menu==='sequence'){restartFilm.draw(g);return}
     if(!g.menu||['home','aim','intro'].includes(g.menu))return
     if(g.slot===null)scene.titleFrame(time,true)
     else scene.render(0,time,g)
   })
   film=openingFilm(scene,audio,endIntro,radio)
+  restartFilm=playback(scene,audio,finishSequence)
   home()
   requestAnimationFrame(frame)
 }catch(e){

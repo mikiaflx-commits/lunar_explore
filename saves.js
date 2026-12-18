@@ -2,6 +2,7 @@ import {stations,depots,iceSite,breach,driveable,restoreBreach} from './sites.js
 import {zoneClear,stops,trackZ,railLength} from './zones.js'
 import {restoreTrain,railStart,trainX,transitTime} from './rail.js'
 import {recoverPlantPosition} from './plants.js'
+import {restoreSequence} from './sequence.js'
 import {validLamp,sealTime,fillTime} from './systems.js'
 import {deckFor} from './deck.js'
 
@@ -76,7 +77,7 @@ export function saveBank(){
       taken:g.taken,tank:g.tank,read:g.read,heard:g.heard,cans:g.cans,found:g.found,
       extras:g.extras,puzzles:g.puzzles,oxygen:g.oxygen,first:g.first,
       health:g.health,failure:g.failure,exitSpeed:g.exitSpeed,
-      power:g.power,restarted:g.restarted,air:g.air,filling:g.filling,
+      power:g.power,restarted:g.restarted,air:g.air,filling:g.filling,sequence:g.sequence,iceFault:g.iceFault,
       maintenance:g.maintenance,lamps:g.lamps,aimReady:g.aimReady,
       position:{x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,body:p.body},
       car:{x:r.x,z:r.z,yaw:r.yaw},drive:g.drive,room:g.indoor?.id,
@@ -96,7 +97,7 @@ export function saveBank(){
     Object.assign(g,{
       stage:v.stage,elapsed:clamp(v.elapsed,0,1e9,0),taken:identifiers(v.taken),read:identifiers(v.read),heard:identifiers(v.heard),
       found:identifiers(v.found),extras:v.extras||{},puzzles:v.puzzles||{},cans:clamp(v.cans,0,2,2),
-      tank:!!v.tank,aimReady:!!v.aimReady,health:clamp(v.health,0,100,100),failure:v.failure==='fall'?'fall':'oxygen',exitSpeed:clamp(v.exitSpeed,0,11,0),
+      tank:!!v.tank,aimReady:!!v.aimReady,health:clamp(v.health,0,100,100),failure:['fall','crash'].includes(v.failure)?v.failure:'oxygen',exitSpeed:clamp(v.exitSpeed,0,11,0),
       maintenance:identifiers(v.maintenance).filter(station),
       lamps:Object.fromEntries(stations.filter(s=>validLamp(v.lamps?.[s.id])).map(s=>[s.id,v.lamps[s.id]])),
       first:!!v.first,
@@ -109,8 +110,11 @@ export function saveBank(){
     const already=s=>stations.indexOf(s)<g.stage||visited(s)
     g.power=stops.map((x,i)=>old?stations.some(s=>(s.x>420?1:0)===i&&already(s))||i===0&&g.train.fixed:!!v.power[i])
     g.restarted=stops.map((x,i)=>g.power[i]&&(old?i===0?g.train.fixed:g.stage>=7:!!v.restarted?.[i]))
-    g.air=stations.filter(s=>old?already(s):identifiers(v.air).includes(s.id)).map(s=>s.id)
+    const aired=identifiers(v.air)
+    g.air=stations.filter(s=>s!==iceSite&&(old?already(s):aired.includes(s.id))).map(s=>s.id)
+    g.iceFault=!!v.iceFault||g.maintenance.includes(iceSite.id)||g.stage>stations.indexOf(iceSite)
     g.filling=null
+    g.sequence=g.health&&!v.room&&!v.airlock&&!v.drive?restoreSequence(v.sequence,g):null
     if(v.legacy){
       if(!g.stage)return
       const s=g.indoor=stations[g.stage-1]
@@ -146,20 +150,24 @@ export function saveBank(){
     g.drive=!!v.drive
     g.indoor=station(v.room)
     const c=v.airlock
-    // A pre-breach save may be mid-cycle in the now welded-shut lock.
-    // Restore to the same side of the hull, facing the open gallery.
+    // Legacy builds placed players on different sides of the collapsed gallery.
     if(old&&c&&station(c.s)===iceSite){
       g.indoor=c.enter?null:iceSite
       const yaw=c.enter?0:Math.PI
       Object.assign(p,{x:iceSite.x+breach.x,z:iceSite.z+(c.enter?breach.outside:breach.inside),yaw,body:yaw})
       g.cycling=null
+    }else if(c&&station(c.s)===iceSite){
+      // A 2.0 transfer can now continue on foot through the open chamber.
+      g.cycling=null
+      g.indoor=p.z-iceSite.z<4.63?iceSite:null
     }else if(c&&station(c.s))g.cycling={...c,s:station(c.s)}
     if(g.indoor===iceSite)restoreBreach(p)
-    if(g.indoor&&!g.cycling&&!g.air.includes(g.indoor.id)&&Number.isFinite(v.filling))
+    if(g.indoor===iceSite&&Number.isFinite(v.filling))g.iceFault=true
+    if(g.indoor&&g.indoor!==iceSite&&!g.cycling&&!g.air.includes(g.indoor.id)&&Number.isFinite(v.filling))
       g.filling=clamp(v.filling,0,sealTime+fillTime,0)
     // Players already inside a pre-bulkhead save can leave either way.
     if(!Array.isArray(v.maintenance)&&g.indoor&&!g.cycling)g.maintenance.push(g.indoor.id)
-    if(Math.abs(r.x-iceSite.x-breach.x)<4&&Math.abs(r.z-iceSite.z)<11&&!driveable(r.x,r.z)){
+    if(old&&Math.abs(r.x-iceSite.x-breach.x)<4&&Math.abs(r.z-iceSite.z)<11&&!driveable(r.x,r.z)){
       Object.assign(r,{x:iceSite.x,z:iceSite.z+13,yaw:0})
       if(g.drive)Object.assign(p,r)
     }

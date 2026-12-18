@@ -355,3 +355,14 @@ kbd{font:600 13px/1 var(--mono);display:inline-flex;align-items:center;justify-c
 .caseEvent{display:grid;grid-template-columns:5.6em 1fr auto;gap:12px;padding:16px 0;align-items:start;font-size:14px;line-height:1.7;border-bottom:1px solid #7191a844;color:#d1dee8}
 .caseEvent b{color:var(--ice)}.caseEvent .btn{padding:6px 11px;min-height:34px;font-size:13px}
 @media(max-width:520px){.caseEvent{grid-template-columns:1fr auto}.caseEvent span{grid-row:2;grid-column:1/-1}}
+
+/* Live power and interlock camera feeds */
+#sequence{position:absolute;inset:0;z-index:15;--lamp:#ff7652;background:linear-gradient(#020508 0 6%,#0004 6%,transparent 23% 65%,#010509c9 94%,#020508 94%);color:#fff}
+#sequence:not([data-shot=grid]){--lamp:#69d3ff}
+#sequenceLabel{position:absolute;left:5%;bottom:10%;padding-left:1.25em;border-left:3px solid var(--lamp);text-shadow:0 2px 6px #000}
+#sequenceInfo{display:block;font:600 clamp(11px,1.55vmin,16px) var(--mono);letter-spacing:.12em;white-space:pre;color:var(--lamp)}
+#sequenceTitle{display:block;margin-top:.23em;font-size:clamp(22px,3.6vmin,38px);letter-spacing:.06em;font-weight:500}
+#sequenceSkip{position:absolute;right:5%;bottom:10%;padding:9px 13px;color:#e8f5fa;background:#050d1666;border:1px solid #ffffff52;border-radius:3px;font-size:14px}
+#sequenceSkip:hover{border-color:var(--lamp);background:#061120}
+#sequenceProgress{position:absolute;left:0;bottom:6%;width:100%;height:2px;background:var(--lamp);transform-origin:left}
+@media(max-width:640px){#sequenceSkip{bottom:auto;top:8%;padding:7px 10px}#sequenceSkip kbd{display:none}#sequenceLabel{padding-left:10px}}

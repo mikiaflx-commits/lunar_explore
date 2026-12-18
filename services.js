@@ -81,7 +81,14 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
   }else if(name==='lights'){
     if(st.powered===false){
       title(t('宇航服检测','SUIT DIAGNOSTIC'),t('本区断电','Local grid offline'),row(btn('close',t('离开','Leave'))))
-    }else if(st.pressurized===false){
+    }else if(st.iceFault&&!st.maintenance){
+      title(st.name+'　/　'+t('气密联锁','PRESSURE INTERLOCK'),t('加压失败','Pressurization failed'),
+        '<div class="bulkState"><div class="bulkIcon" aria-hidden="true"><i></i></div><div><b>'+
+        t('制氧机故障　·　0 kPa','Oxygen generator fault · 0 kPa')+'</b><small>'+
+        t('气闸敞开　·　宇航服供氧','Airlock open · Suit oxygen only')+'</small></div></div>'+
+        '<p>'+t('未检测到供氧压力。气闸保持开启。真空检修可解锁侧门，舱内没有氧气。','No supply pressure. Both airlock doors remain open. Vacuum service releases the side hatch without pressurizing the cabin.')+'</p>'+
+        row(btn('close',t('返回走廊','Back')),btn('maintenance',t('真空检修','Vacuum service'),'primary')))
+    }else if(st.pressurized===false&&!st.iceFault){
       const pumping=g.filling!=null
       const label=t('走廊终端','Corridor console')
       title(st.name+'　/　'+t('气密联锁','PRESSURE INTERLOCK'),label,
@@ -89,7 +96,7 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
         (pumping?t('正在密封','Sealing'):t('舱压 0 kPa','Cabin pressure 0 kPa'))+'</b><small>'+
         t('独立供氧 · 侧门锁闭','Suit oxygen · Side hatch sealed')+'</small></div></div>'+
         (pumping?'<progress id="fillBar" max="100" value="0" style="width:100%;accent-color:var(--ice)"></progress>':
-          '<p>'+(ice?t('隔离破损检修廊，接通备用供氧。','Isolate the breached gallery and switch to reserve oxygen.'):t('关闭双门，启动气闸与供氧系统。','Seal both doors and restart the airlock and oxygen supply.'))+'</p>')+
+          '<p>'+(ice?t('检测制氧机压力，尝试启动气闸。','Check oxygen pressure before starting the airlock.'):t('关闭双门，启动气闸与供氧系统。','Seal both doors and restart the airlock and oxygen supply.'))+'</p>')+
         row(pumping?btn('close',t('返回走廊','Back to corridor')):btn('pressurize',t('恢复加压','Restore pressure'),'primary')))
     }else if(!st.repaired){
       const open=st.maintenance
@@ -97,7 +104,7 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
       const gate=bulkheads[type]
       const side=gate.x<gate.windowX?'left':'right'
       const status=opening?t('侧门开启中','Side hatch opening'):open?t('侧通道已开启','Side passage open'):t('侧通道锁闭','Side passage sealed')
-      const mode=(st.pressurized?'101.3 kPa　·　':'')+(open?t('检修白光','Inspection white'):t('应急红光','Emergency red'))
+      const mode=(st.pressurized?'101.3 kPa　·　':'0 kPa　·　')+(open?t('检修白光','Inspection white'):t('应急红光','Emergency red'))
       title(t('安全联锁　 /　 ','INTERLOCK   /   ')+st.name,t('走廊终端','Corridor console'),
         '<div class="bulkState '+(open?'unlocked':'')+'"><div class="bulkIcon '+side+'" aria-hidden="true"><i></i></div><div><b>'+status+'</b><small>'+mode+'</small></div></div>'+
         '<p>'+ (opening?t('断开终端连接，等待门扇完全收起。','Disconnect and wait for the hatch to retract.'):
@@ -114,9 +121,9 @@ export function serviceView(g,name,{title,btn,row,note,icon}){
     const empty=cans<=0,full=g.oxygen>=99
     const target=Math.min(100,Math.ceil(g.oxygen+50))
     const caption=empty?t('氧瓶已用尽','Empty'):full?t('氧量充足','Tank full'):t('使用一瓶','Use one')+' → '+target+'%'
-    title(t('生命保障　 /　 备用管线','LIFE SUPPORT   /   RESERVE'),t('冰井站 · 应急氧瓶','Ice Well · Emergency O₂'),
+    title(t('生命保障　 /　 应急储备','LIFE SUPPORT   /   RESERVE'),t('冰井站 · 应急氧瓶','Ice Well · Emergency O₂'),
       note(t('制氧机离线　·　宇航服 O₂ ','Generator offline · Suit O₂ ')+Math.ceil(g.oxygen)+'%',
-        t('主电解槽损坏。检修廊已隔离，舱内由备用管线供氧。','Primary electrolyzer damaged. The gallery is sealed and reserve oxygen is online.'),true)+
+        t('主电解槽损坏。舱压为零，气闸保持敞开。','Electrolyzer damaged. Cabin pressure is zero. Both doors remain open.'),true)+
       note(t('应急氧瓶　','Emergency bottles　')+cans+' / 2',empty?t('请返回月球车或其他站点补氧。','Refill at the rover or another station.'):
         t('每瓶补充主氧罐容量的 50%，最多补至 100%。只能在本站使用。','Each bottle adds 50 percentage points to suit oxygen, up to 100%. Use them here.'))+
       row(btn('close',t('离开补给站','Disconnect')),'<button class="btn primary" data-act="iceCan"'+(empty||full?' disabled':'')+'>'+caption+'</button>'))

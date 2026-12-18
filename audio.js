@@ -548,6 +548,22 @@ export class AudioSystem {
         }
         this._hiss(.298,640,4.7,.047,{attack:.945,to:2380})
         break
+      case 'breaker':
+        this._hiss(0,1860,.085,.132,{attack:.002,to:400})
+        this._tone(.012,138,.39,.157,{to:51,attack:.007})
+        this._tone(.08,65.4,.72,.062,{to:98,attack:.08,wet:true})
+        ping(.114,523,.26,.024)
+        break
+      case 'bus':
+        this._tone(0,63,2.63,.102,{to:126,attack:.41,wet:true})
+        for(const [i,key] of [50,57,62,69].entries())ping(i*.26,midi(key),1.78,.037)
+        break
+      case 'crash':
+        this._tone(0,121,.39,.26,{to:31,attack:.004})
+        this._hiss(0,1600,.38,.22,{attack:.002,to:90})
+        this._tone(.028,457,.38,.05,{to:195,wet:true})
+        this._hiss(.12,607,.41,.115,{to:120})
+        break
       case 'impact':
         this._tone(0,142,.38,.21,{to:45})
         this._hiss(0,850,.31,.16,{to:96})

@@ -1,4 +1,4 @@
-export const gameVersion='2.0'
+export const gameVersion='2.1'
 
 // Language is a player preference, independent of the selected investigation.
 let language='zh'

@@ -7,7 +7,9 @@ import {zoneAt,stops,trackZ} from './zones.js'
 import {plants,plantParking,plantCorners} from './plants.js'
 import {platform} from './rail.js'
 
-const halfWidth=1.36,halfLength=2.15,padding=.32
+import {halfWidth,halfLength,roverContact} from './roverCollision.js'
+
+const padding=.32
 const gateWidth=9,gateDepth=5.7
 export function nearRover(x,z,pad=padding){
   const a=x-car.x,b=z-car.z,c=Math.cos(car.yaw),s=Math.sin(car.yaw)
@@ -18,7 +20,8 @@ export const atGate=(x,z)=>depots.find(s=>Math.abs(x-s.x)<gateWidth&&Math.abs(z-
 export function tickGates(g,dt,sound){
   for(const st of depots){
     const dz=p.z-st.z-31,u=Math.abs(p.x-st.x)
-    const on=st.restarted===false||g.drive&&u<14&&Math.abs(dz)<18
+    // The yard interlock belongs to the facility, independent of the railway.
+    const on=!st.repaired||g.drive&&u<14&&Math.abs(dz)<18
     if(st.on!==on){
       if(st.powered!==false&&(on?st.gate<1:st.gate>0))sound('yardGate')
       st.on=on
@@ -124,12 +127,26 @@ export function getRoute(g,destination){
     if(goal.passage)dest.push({x:goal.x,z:goal.z+breach.outside})
     else for(const dx of [0,-1.4,1.4,-2.2,2.2])dest.push({x:goal.x+dx,z:goal.z+(v?9:1.7)})
   }
+  // A manually parked rover can be closer than the planner's turning circle.
+  // Pull straight out before letting the route change its heading.
+  let start=p
+  if(v&&!clear(p.x,p.z)){
+    for(const sign of [-1,1]){
+      for(let k=1;k<=120;k++){
+        const x=p.x+s*sign*k*.15,z=p.z-c*sign*k*.15
+        if(atGate(x,z)||yard(x,z)!==site||roverContact(x,z,car.yaw))break
+        if(clear(x,z)){start={x,z,pullOut:sign};break}
+      }
+      if(start!==p)break
+    }
+  }
   for(const d of dest){
     if(!clear(d.x,d.z))continue
-    const points=route(p,d,pts,clear,segmentClear)
+    const points=route(start,d,pts,clear,segmentClear)
     if(points.length){
+      if(start!==p)points.unshift(start)
       if(goal.car)yaw=Math.atan2(car.x-d.x,d.z-car.z)
-      return {points,yaw,gate:!!goal.gate,passage:goal.passage}
+      return {points,yaw,gate:goal.gate,passage:goal.passage}
     }
   }
 }

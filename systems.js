@@ -3,16 +3,24 @@ import {doorTime} from './doorMotion.js'
 
 // The suit and rover carry their own reserves. Facility oxygen only comes
 // online at the end of a successful seal and pressure test.
-export const newGrid=()=>({power:[false,false],restarted:[false,false],air:[],filling:null})
+export const newGrid=()=>({power:[false,false],restarted:[false,false],air:[],filling:null,iceFault:false})
 export const sealTime=doorTime.airlock,fillTime=3.4
 export const airLevel=seconds=>seconds>=sealTime+fillTime?1:Math.max(0,(seconds-sealTime)/fillTime)
 export const openLock=s=>s?.pressurized===false&&!s.pumping
 export function canService(s){
-  return !!(s?.powered&&s.pressurized&&!s.maintenance)
+  return !!(s?.powered&&(s.type==='ice'?s.iceFault:s.pressurized)&&!s.maintenance)
+}
+// The Ice Well fails its oxygen supply check before either motor engages.
+export function requestPressure(g){
+  const s=g.indoor
+  if(!s?.powered||s.pressurized||g.filling!=null||s.maintenance)return false
+  if(s.type==='ice')g.iceFault=true
+  else g.filling=0
+  return true
 }
 export function fillCabin(g,dt,sound){
   const s=g.indoor
-  if(g.filling==null||!s?.powered||s.pressurized)return false
+  if(g.filling==null||!s?.powered||s.pressurized||s.type==='ice')return false
   const last=g.filling
   g.filling=Math.min(sealTime+fillTime,last+dt)
   if(last<sealTime&&g.filling>=sealTime)sound('pressure')
@@ -27,7 +35,7 @@ export function fillCabin(g,dt,sound){
 
 // Health and oxygen are separate suit resources. Speeds are in metres per second.
 export const hypoxiaRate=8
-export const onSupply=g=>g.drive||!!g.train?.aboard||!!(g.indoor?.powered&&g.indoor.pressurized&&!g.cycling)
+export const onSupply=g=>g.drive||!!g.train?.aboard||!!(g.indoor?.powered&&g.indoor.type!=='ice'&&g.indoor.pressurized&&!g.cycling)
 export const oxygenRate=g=>(g.indoor?.type==='ice'&&!g.indoor.pressurized?2.32:1.6)+Math.abs(g.speed)*.2
 export const exitDamage=speed=>Math.min(100,Math.ceil(.85*speed*speed))
 
@@ -62,11 +70,13 @@ export function syncStations(g,stations){
   stations.forEach((s,i)=>{
     const z=zoneAt(s.x,s.z)
     s.powered=!!g.power?.[z]
-    s.restarted=s.powered&&!!g.restarted?.[z]
-    s.pressurized=s.powered&&!!g.air?.includes(s.id)
-    s.pumping=g.indoor===s&&g.filling!=null
-    s.repaired=s.pressurized&&i<g.stage
-    s.maintenance=s.pressurized&&(s.repaired||g.maintenance.includes(s.id))
+    const ice=s.type==='ice'
+    s.iceFault=ice&&s.powered&&!!(g.iceFault||i<g.stage||g.maintenance.includes(s.id))
+    s.pressurized=!ice&&s.powered&&!!g.air?.includes(s.id)
+    s.pumping=!ice&&g.indoor===s&&g.filling!=null
+    const access=s.pressurized||s.iceFault
+    s.repaired=access&&i<g.stage
+    s.maintenance=access&&(s.repaired||g.maintenance.includes(s.id))
     const selected=g.lamps[s.id]
     s.lightMode=s.repaired?(validLamp(selected)?selected:0):s.maintenance?1:2
   })

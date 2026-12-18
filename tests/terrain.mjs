@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {Vector3,Matrix4,Raycaster} from 'three'
+import {Color,Vector3,Matrix4,Raycaster} from 'three'
 import {heightAt,makeTerrain} from '../terrain.js'
 import {makeRailLandscape} from '../railLandscape.js'
 import {makeTrain,makePlatform} from '../trainModel.js'
@@ -106,6 +106,51 @@ const signals=gates.map(state=>signal(landscape.children.find(child=>child.userD
 const rings=['Tranquility','Echo'].map(name=>signal(landscape.getObjectByName(name+' containment ring'),'Beacons'))
 const lamp=model=>signal(model,'Rail lighting').getHex()
 const screen=model=>signal(model,'Rail displays').getHex()
+// Sample the actual colors sent to the GPU. A bright leading edge travels
+// along both branches, leaving the normal blue behind it.
+const rings3d=['Tranquility','Echo'].map(name=>landscape.getObjectByName(name+' containment ring'))
+function wallColors(zone){
+  const colors=[],color=new Color()
+  for(const mesh of rings3d[zone].children){
+    if(mesh.material?.name!=='Beacons')continue
+    for(let i=0;i<mesh.count;i++){
+      mesh.getMatrixAt(i,matrix)
+      if(Math.abs(matrix.elements[13]-9.94)>.01)continue
+      mesh.getColorAt(i,color)
+      colors.push(color.multiply(mesh.material.color).getHex())
+    }
+  }
+  assert.equal(colors.length,176)
+  return colors
+}
+for(const zone of [0,1]){
+  const other=1-zone,online=[false,false]
+  online[zone]=true
+  const q={zone,fixed:true,seal:.5}
+  const spill=rings3d[zone].getObjectByName('Wall light spill')
+  const blue=0x4bc9ff,red=0xff3624
+  for(const progress of [0,.25,.5,.75,1]){
+    update(q,0,[true,true],online,{zone,progress})
+    const colors=wallColors(zone)
+    assert.deepEqual(colors,colors.slice().reverse())
+    const completed=88*progress
+    for(let i=0;i<88;i++){
+      if(i>=completed)assert.equal(colors[i],red)
+      else if(i<completed-4||progress===1)assert.equal(colors[i],blue)
+      else assert.ok(colors[i]!==blue&&colors[i]!==red)
+    }
+    assert.ok(spill.visible)
+    assert.ok(wallColors(other).every(c=>c===red))
+    approx(gates[zone].open,.5)
+    assert.equal(signals[zone].getHex(),warningColor(.5,wallTime))
+  }
+  update(q,0,[true,true],online,{zone,progress:.31})
+  update(q,0,[true,true],online)
+  assert.ok(wallColors(zone).every(c=>c===blue))
+  assert.ok(spill.instanceColor.array.every(c=>c===1))
+  update(q,0,[false,false],online,{zone,progress:.67})
+  assert.ok(!spill.visible&&wallColors(zone).every(c=>c===0))
+}
 // An incoming train must not light, reset or close the far side. Repeat
 // with the halves exchanged to detect shared materials or a wrong zone.
 for(const zone of [0,1]){

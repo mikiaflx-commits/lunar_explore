@@ -29,6 +29,26 @@ const lights = new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false})
 const glass = new THREE.MeshPhongMaterial({vertexColors:true,side:THREE.DoubleSide,
   transparent:true, opacity:.38, depthWrite:false, specular:0xb7e5ff, shininess:85});
 
+// Light reflected by the metal under the eaves and by the dusty entrance
+// apron. The two falloffs share an alpha map across all eight stations.
+function spillMap(){
+  const n=128,data=new Uint8Array(n*n*2*4);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const x=Math.abs((i+.5)*2/n-1),y=Math.abs((j+.5)*2/n-1);
+    const k=(j*n+i)*4+1;
+    data[k]=Math.round(170*Math.max(0,1-x*x-y*y)**3);
+    data[k+n*n*4]=Math.round(255*(1-x**8)*(.64*Math.exp(-y*7)+.36*(1-y)**2));
+  }
+  const texture=new THREE.DataTexture(data,n,n*2);
+  texture.magFilter=THREE.LinearFilter;
+  texture.generateMipmaps=true;
+  texture.minFilter=THREE.LinearMipmapLinearFilter;
+  texture.needsUpdate=true;
+  return texture;
+}
+const spill=spillMap();
+const stripUV=[0,0,2048,1024],poolUV=[0,1024,2048,1024];
+
 // One indexed buffer per surface type. A static assembly can contain thousands
 // of struts and panels without issuing a draw call for each individual part.
 function assembly(parent) {
@@ -325,6 +345,8 @@ function buildHull(a,atlas,status,type){
         box(x,2.79,.093,3.765,2.94,.195,i%2?pale:IVORY);
         box(x,4.97,-.48,3.786,1.936,.197,IVORY,hull,rotation(-.677));
         box(x,3.879,.213,3.746,.132,.107,accent);
+        box(x,4.264,.342,2.87,.122,.053,0xe9f6ff,lights);
+        a.wash(x,4.264,.371,3.51,3.44);
         box(x,1.465,.229,3.627,.236,.115,STEEL);
         box(x,2.772,.222,2.755,1.484,.117,utility?BLACK:ALLOY);
         if(utility){
@@ -379,7 +401,8 @@ function buildHull(a,atlas,status,type){
         box(sx,.276,.29,.32,.804,.167,BLACK);
       }
       box(x,4.118,.233,w-.156,.22,.147,DARK);
-      box(x,4.079,.321,w-.703,.049,.035,0xe9f6ff,lights);
+      box(x,4.079,.321,w-.703,.104,.035,0xe9f6ff,lights);
+      a.wash(x,4.079,.346,w+.24,3.71);
       if(j===0 && sign===-1){
         box(x,2.571,.223,2.826,2.828,.087,STEEL);
         panel(x,2.569,.27,2.747,2.747,rects.plate,atlas);
@@ -507,12 +530,24 @@ function buildLock(root,a,atlas,status,board){
     box(s*1.66,.234,2,.153,.069,3.28,0x8cc9d2,lights);
     box(s*1.049,3.312,2,.218,.071,3.22,0xd6dfd6,lights);
   }
-  const leafSets=[],signals=[];
+  const leafSets=[],signals=[],collar=spillMaterial('Airlock light spill');
   for(const z of [4,0]){
     // Each pair of leaves has an independent motor lamp on both faces.
     const lamp=status.clone();
     lamp.name=z?'Airlock outer signal':'Airlock inner signal';
     signals.push({lamp,progress:0});
+    if(z){
+      // Reflections on the collar track the actual outer lock lamp, even
+      // when the Ice Well crew has white work lights but no pressure.
+      collar.color=lamp.color;
+      collar.opacity=.72;
+      for(const s of sides){
+        panel(s*1.491,1.679,4.277,3.29,1.46,stripUV,collar,rotation(0,0,PI/2));
+        panel(s*1.478,.056,4.694,4.46,6.75,poolUV,collar,rotation(-PI/2));
+        panel(s*2.326,2.348,2,3.9,3.28,stripUV,collar,rotation(0,s*PI/2));
+      }
+      panel(0,3.037,4.299,3.38,1.76,stripUV,collar);
+    }
     const leaves=[];
     leafSets.push(leaves);
     for(const s of sides){
@@ -526,7 +561,7 @@ function buildLock(root,a,atlas,status,board){
       panel(s*1.918,1.743,z+.271,.29,.221,board,atlas);
       box(s*1.923,1.51,z+.278,.266,.047,.039,0xffffff,lamp);
       for(const y of [1.173,2.428]){
-        box(s*1.479,y,z+.232,.049,.951,.042,0xffffff,lamp);
+        box(s*1.479,y,z+.232,.092,.951,.042,0xffffff,lamp);
         box(s*1.492,y,z-.367,.054,.931,.04,0xffffff,lamp);
       }
       // Each moving door has a physical vision port, with glass on both sides.
@@ -563,7 +598,7 @@ function buildLock(root,a,atlas,status,board){
     box(0,3.343,z+.225,3.149,.51,.064,BLACK);
     panel(0,3.345,z+.265,1.977,.306,rects.lock,atlas);
     panel(0,3.355,z-.369,2.134,.324,rects.lock,atlas,rotation(0,PI));
-    box(0,3.03,z+.248,1.57,.066,.094,0xffffff,lamp);
+    box(0,3.03,z+.248,1.57,.093,.094,0xffffff,lamp);
     box(0,3.03,z-.375,1.57,.066,.092,0xffffff,lamp);
   }
   const gauges=[];
@@ -608,6 +643,7 @@ function buildLock(root,a,atlas,status,board){
   root.userData.setDoors(0,0);
   return (live,ready)=>{
     powered=live;pressurized=ready;
+    collar.visible=powered;
     root.userData.setPressure(gauges[0].scale.z);
     refreshSignals();
   };
@@ -624,6 +660,13 @@ function markings(type){
   return atlases.get(type);
 }
 
+function spillMaterial(name){
+  const mat=new THREE.MeshBasicMaterial({alphaMap:spill,blending:THREE.AdditiveBlending,
+    transparent:true,depthWrite:false,toneMapped:false});
+  mat.name=name;
+  return mat;
+}
+
 export function makeStation(type='power'){
   const root=new THREE.Group();
   root.name='Station / '+type;
@@ -633,6 +676,8 @@ export function makeStation(type='power'){
   atlas.name='Pressure displays';
   atlas.paint=source.paint;
   const a=assembly(root);
+  const bounce=spillMaterial('Exterior light spill');
+  a.wash=(x,y,z,w,h,q=identity)=>a.panel(x,y,z,w,h,stripUV,bounce,q);
   if(type==='power')buildHull(a,atlas,status,type);
   else pressureHull(a,atlas,status,type);
   const refreshLock=buildLock(root,a,atlas,status,type==='ice'?rects.iceBoard:rects.board);
@@ -649,7 +694,11 @@ export function makeStation(type='power'){
   });
   let repaired=false,powered=true,pressurized=true,override=null;
   const refresh=()=>{
-    status.color.set(!powered?0:!pressurized?0xff432d:override??(repaired?0x6effc0:0xff432d));
+    const ink=pressurized||type==='ice'?override:null;
+    status.color.set(!powered?0:ink??(repaired?0x6effc0:0xff432d));
+    bounce.color.copy(status.color);
+    bounce.visible=powered;
+    bounce.opacity=repaired ? .26 : status.color.getHex()===0xff432d ? .84 : .42;
     for(const mesh of strips)mesh.material=powered&&repaired&&!override?lights:status;
     for(const mesh of liners)mesh.material=powered?lining:unlitLining;
     atlas.color.setHex(!powered?0:pressurized?0xffffff:0xff6449);
@@ -1099,6 +1148,7 @@ const plans={
   clock:{h:6.107,paint:0xbd8730,skin:0xe4dfcc,line:0xffdd8b,
     path:[[-6.426,0],[6.426,0],[10.707,-4.314],[10.707,-14.013],[5.25,-18.719],[-5.25,-18.719],[-10.707,-14.013],[-10.707,-4.314]]}
 };
+export const stationOutline=type=>plans[type]?.path;
 function plate(a,points,y,thickness,color){
   a.local([0,y,0],rotation(-PI/2),()=>a.profile(points.map(([x,z])=>[x,-z]),0,thickness,color));
 }
@@ -1132,7 +1182,8 @@ function pressureHull(a,atlas,status,type){
         panel(x,mid,.209,bay*.798,1.653,rects.vent,atlas);
       }else{
         box(x,mid,.154,bay-.31,1.81,.117,bridge?0x0d1f2a:DARK);
-        box(x,mid+.633,.219,bay-.549,.079,.035,line,lights);
+        box(x,mid+.633,.219,bay-.549,.101,.035,line,lights);
+        a.wash(x,mid+.633,.239,bay-.228,2.51);
         box(x,mid+.369,.215,bay-.666,.176,.012,0x385565);
         box(x,mid-.11,.229,.111,1.624,.057,STEEL);
       }
@@ -1147,7 +1198,8 @@ function pressureHull(a,atlas,status,type){
         box(r,h-.943,.221,.279,.225,.126,paint);
       }
     }
-    box(0,h-.529,.196,w-.139,.052,.081,line,lights);
+    box(0,h-.529,.196,w-.139,.131,.081,line,lights);
+    a.wash(0,h-.529,.239,w+.41,3.71);
   });
   const width=path[1][0], wing=width-2.402;
   const lintel=cryo?3.397:3;
@@ -1171,7 +1223,8 @@ function pressureHull(a,atlas,status,type){
     const dx=(wing-.141)*.5;
     profile([[x-dx,1.07],[x+dx,1.07],[x+dx,h-.773],[x+dx-.524,h-.334],[x-dx+.48,h-.334],[x-dx,h-.765]],.166,.076,skin);
     box(x,4.486,.261,wing-.164,.209,.128,DARK);
-    box(x,4.478,.338,wing-.648,.063,.048,line,lights);
+    box(x,4.478,.338,wing-.648,.121,.048,line,lights);
+    a.wash(x,4.478,.364,wing+.25,4.46);
     box(width*s,2.078,.163,.219,4.667,.241,BLACK);
     box(width*s,3.094,.306,.218,.753,.087,paint);
     if(s<0){
@@ -1190,6 +1243,7 @@ function pressureHull(a,atlas,status,type){
       for(const k of sides){
         panel(x+ww*.242*k,2.328,.339,ww*.454,1.191,rects.vent,atlas);
         box(x+ww*.242*k,1.524,.341,ww*.403,.091,.042,0xffffff,status);
+        a.wash(x+ww*.242*k,1.524,.364,ww*.49,2.39);
       }
     }
     strut([2.36*s,3.177,.275],[3.213*s,4.116,.275],.26,.273,paint);
@@ -1359,6 +1413,7 @@ function shaftHead(a,atlas){
   for(const s of sides){
     panel(s*3.109,7.503,-1.778,2.784,1.71,rects.vent,atlas);
     box(s*3.109,8.532,-1.75,2.731,.095,.12,0xffb390,lights);
+    a.wash(s*3.109,8.532,-1.686,3.28,2.43);
   }
   box(0,7.546,-1.734,2.62,2.341,.235,BLACK);
   for(const y of [7.01,7.69])for(const s of sides)
@@ -1383,6 +1438,7 @@ function relayDecks(a,atlas){
         box(0,7.832,11.176,5.73,.826,.514,IVORY);
         box(0,8.911,11.263,5.682,1.252,.165,0x202f3b);
         box(0,9.491,11.341,5.474,.072,.061,0xfddba9,lights);
+        a.wash(0,9.491,11.379,5.98,2.71);
         box(0,9.851,11.151,5.846,.517,.708,ALLOY);
         for(let k=-1;k<=1;k++)box(k*1.433,8.914,11.386,.126,1.446,.133,STEEL);
         for(const s of sides){
@@ -1418,6 +1474,7 @@ function commandWings(a,atlas){
       const x=(i+.5)*w/n-w*.5;
       box(x,7.429,.062,w/n-.12,1.72,.114,0x284558);
       box(x,8.044,.153,w/n-.291,.08,.062,BLUE,lights);
+      a.wash(x,8.044,.189,w/n-.037,2.42);
       strut([x-w/n*.5,6.382,.159],[x-w/n*.5,8.409,.407],.141,.272,STEEL);
     }
     box(0,6.333,.179,w,.178,.285,0x4194ac);
@@ -1538,6 +1595,7 @@ function clockDome(a,atlas){
       local([0,0,0],rotation(0,j*PI/12),()=>{
         box(0,7.602,8.107,.234,1.824,.313,IVORY);
         box(1.006,7.669,8.081,1.468,.059,.075,0xffde82,lights,rotation(0,.131));
+        a.wash(1.006,7.669,8.125,1.91,1.64,rotation(0,.131));
         if(j%3===0){
           box(0,7.692,8.288,.466,.65,.242,brass);
           box(0,7.643,8.439,.236,.313,.119,0xffdc88,lights);

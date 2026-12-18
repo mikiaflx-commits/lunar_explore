@@ -104,22 +104,22 @@ function footprints(r){
 // Movement, the airlock, and the camera probe these same margins each frame.
 const bounds=new Map([.18,.22,.36,.41,2.65].map(r=>[r,footprints(r)]))
 const walking=bounds.get(.41),driving=bounds.get(2.65)
-const aprons=stations.map(({x,z,type})=>[x-5.2,x+(type==='ice'?9.8:5.2),z,z+10.55])
 export function outside(x,z,r=.41){
   const blocks=bounds.get(r)||footprints(r)
   return !blocks.some(b=>x>b[0]&&x<b[1]&&z>b[2]&&z<b[3])
 }
 export const walkable=(x,z)=>zoneClear(x,z,1.8)&&outside(x,z)&&wallsClear(x,z,.42)
+// Circular turning clearance is only needed for summoning and automated
+// routes. Manual driving follows the chassis and hull geometry instead.
 export function driveable(x,z){
-  return zoneClear(x,z,4.4)&&outside(x,z,2.65)&&wallsClear(x,z,2.65,true)&&
-    stops.every(s=>Math.abs(x-s)>5||z<trackZ||z>trackZ+15)&&aprons.every(b=>x<b[0]||x>b[1]||z<b[2]||z>b[3])
+  return zoneClear(x,z,4.4)&&outside(x,z,2.65)&&wallsClear(x,z,2.65,true)
 }
 
 // Guidance stops before a manual gate crossing. The current yard and world
 // boundary are convex, so endpoint checks suffice for those outer limits.
 export function routeBlocks(site,vehicle){
   const t=.52+(vehicle?2.65:.42)
-  const blocks=vehicle?[...driving,...aprons,...stops.map(x=>[x-5,x+5,trackZ,trackZ+15])]:[...walking]
+  const blocks=vehicle?[...driving]:[...walking]
   for(const s of depots){
     if(s!==site)blocks.push([s.x-33-t,s.x+33+t,s.z-43-t,s.z+31+t])
   }

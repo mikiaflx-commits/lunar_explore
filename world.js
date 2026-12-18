@@ -1,6 +1,5 @@
 import {makePlant} from './plantModels.js'
-import {openLock,sealTime} from './systems.js'
-import {doorTravel} from './doorMotion.js'
+import {openLock} from './systems.js'
 import {makeTreasures} from './treasures.js'
 import {lockSpace} from './airlock.js'
 import {powerGrid} from './grid.js'
@@ -16,7 +15,7 @@ import {createAstronaut,createRover} from './actors.js'
 import {heightAt,makeTerrain} from './terrain.js'
 import {makeSky,earthVector,earthElevation,earthYaw} from './sky.js'
 
-import {stations,outside,wallsClear,iceSite,inBreach,breach} from './sites.js'
+import {stations,depots,outside,wallsClear,iceSite,inBreach,breach} from './sites.js'
 import {plans,makeLayout} from './floorplans.js'
 import {makeRailLandscape} from './railLandscape.js'
 import {makePlatform,makeTrain} from './trainModel.js'
@@ -30,23 +29,6 @@ export const clamp=(x,a,b)=>Math.min(b,Math.max(x,a))
 export const delta=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b))
 export const range=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const heading=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
-// Retractable plug on the damaged service gallery, independent of the
-// original inner and outer lock. The vent cannot refill until it is down.
-function makeShutter(){
-  const shutter=new T.Group()
-  const box=(x,y,w,h,z,color)=>{
-    const mesh=new T.Mesh(new T.BoxGeometry(w,h,.085),new T.MeshStandardMaterial({color,metalness:.38,roughness:.52}))
-    mesh.position.set(x,y,z)
-    shutter.add(mesh)
-  }
-  box(0,1.67,2.84,3.35,0,0x344252)
-  for(let i=0;i<7;i++)box(0,.265+.468*i,2.61,.411,-.059,i%6?0x97a7b0:0xf49a42)
-  for(const x of [-1.23,1.23])box(x,1.67,.1,3.35,-.12,0x202a34)
-  box(0,1.67,1.65,.35,-.135,0x111a26)
-  for(let i=-2;i<=2;i++)box(i*.297,1.67,.14,.275,-.182,0xf0a147)
-  shutter.position.set(breach.x,0,-4.11)
-  return shutter
-}
 export function startScene(canvas){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'})
   if(!gl)throw Error('WebGL2')
@@ -125,10 +107,6 @@ export function startScene(canvas){
     st.shield=makeShield(st.type,st.shell.userData.atlas)
     st.shield.userData.update(st.maintenance!==false,0,false,st.repaired,true)
     st.inside.add(st.shell,st.shield,st.machines,st.panel)
-    if(st===iceSite){
-      st.shutter=makeShutter()
-      st.inside.add(st.shutter)
-    }
     // Every open airlock exposes the outside scene. Cast the shell's shadow
     // on the deck and equipment so sunlight only enters through real openings.
     st.inside.traverse(m=>{
@@ -149,7 +127,7 @@ export function startScene(canvas){
     if(visibleRoom){
       const st=visibleRoom
       st.machines.userData.refreshLanguage()
-      st.panel.userData.setMode(mode,st.maintenance!==false,st.repaired,st.powered,st.pressurized,st.pumping)
+      st.panel.userData.setMode(mode,st.maintenance!==false,st.repaired,st.powered,st.pressurized,st.pumping,st.iceFault)
       st.shield.userData.setPower(st.powered)
       st.shell.userData.setPower(st.powered)
       st.shell.userData.setLightColor(mode?lightColor(mode):null)
@@ -195,6 +173,30 @@ export function startScene(canvas){
   }
   setRover()
   const tmp=new T.Vector3(), eye=new T.Vector3()
+  // Both the suit view and the cutaways use the actual depot, locomotive,
+  // lights and gate leaves. Only their visible supply is staged during a shot.
+  function exterior(state,t,view){
+    const q=state.train,zone=view?.zone
+    const gridShot=view?.shot==='grid'
+    const power=state.power.slice(),restarted=state.restarted.slice()
+    if(gridShot)power[zone]=view.lit===view.list.length
+    if(view?.wave?.progress===0)restarted[zone]=false
+    train.position.x=trainX(q)
+    railway.userData.update(q,t,power,restarted,view?.wave)
+    for(const s of stations){
+      const order=gridShot?view.list.indexOf(s):-1
+      const live=order<0?s.powered:order<view.lit
+      if(order>=0)s.obj.userData.setPowered(s.repaired,live,s.pressurized)
+      if(s.remote)s.perimeter.userData.setPower(live,s.repaired,t)
+    }
+    const status=i=>({time:t,door:door(q),speed:trainSpeed(q),zone:railTarget(state),
+      repaired:q.fixed,powered:power[i],restarted:restarted[i]})
+    train.userData.update({...status(q.zone),arrived:!q.moving})
+    platforms.forEach((dock,i)=>{
+      dock.userData.update({...status(i),arrived:Math.abs(train.position.x-stops[i])<.01})
+      plants[i].userData.setPowered(gridShot&&zone===i?view.lit>0:power[i],restarted[i])
+    })
+  }
   function render(dt,t,state){
     const {drive,indoor,cycling,first,speed,steer}=state
     if(!items){items=makeTreasures();scene.add(items)}
@@ -219,10 +221,6 @@ export function startScene(canvas){
       // moving plate through the suit when loading a save or auto-walking.
       const onSill=Math.abs(z-local.z-bulkheads[local.type].z)<shieldMargin
       local.shield.userData.update(local.maintenance!==false,dt,onSill,local.repaired)
-      if(local.shutter){
-        local.shutter.visible=!openLock(local)
-        local.shutter.position.y=local.pumping?3.42*(1-doorTravel(state.filling/sealTime)):0
-      }
     }
     if(software&&dt>0){
       // Maintain crisp stationary frames, and trim fill cost only during motion.
@@ -232,22 +230,16 @@ export function startScene(canvas){
       const moving=t-lastMoved<.32
       const scale=moving?Math.min(maxRatio,Math.sqrt(320000/(innerWidth*innerHeight))):maxRatio
       if(renderer.getPixelRatio()!==scale)renderer.setPixelRatio(scale)
-      else if(!moving&&t-lastPaint<(state.power.some((v,i)=>v&&!state.restarted[i])?.1:.65)&&t>1.2)return
+      else if(!moving&&t>1.2){
+        const emergency=state.power.some((v,i)=>v&&!state.restarted[i])||depots.some(s=>s.powered&&!s.repaired)
+        if(t-lastPaint<(emergency?.1:.65))return
+      }
       lastPaint=t
     }
     // No scene cut at the torn bulkhead. Keep both sides rendered through
     // the opening and let the camera cross it before or after the player.
     setRover()
-    train.position.x=trainX(q)
-    railway.userData.update(q,t,state.power,state.restarted)
-    for(const s of stations)if(s.remote)s.perimeter.userData.setPower(s.powered,s.restarted,t)
-    const status=i=>({time:t,door:door(q),speed:trainSpeed(q),zone:railTarget(state),
-      repaired:q.fixed,powered:state.power[i],restarted:state.restarted[i]})
-    train.userData.update({...status(q.zone),arrived:!q.moving})
-    platforms.forEach((dock,i)=>{
-      dock.userData.update({...status(i),arrived:Math.abs(train.position.x-stops[i])<.01})
-      plants[i].userData.setPowered(state.power[i],state.restarted[i])
-    })
+    exterior(state,t)
     traces.userData.update(player,rover,!aboard&&!indoor&&!cycling&&speed>0,drive)
     truck.userData.animate(t,drive?speed:0,steer,dt)
     const fp=first
@@ -293,7 +285,7 @@ export function startScene(canvas){
           m=(j-1)/24;break
         }
       }
-      if(m*dist<1.52&&!drive){actor.visible=false;camera.position.copy(eye)}
+      if(m*dist<(drive?2.2:1.52)){actor.visible=false;camera.position.copy(eye)}
       else{
         camera.position.set(eye.x+dx*m,eye.y+dy*m,eye.z+dz*m)
         camera.position.y=Math.max(camera.position.y,(indoor?.04:heightAt(camera.position.x,camera.position.z))+.31)
@@ -367,6 +359,35 @@ export function startScene(canvas){
     return [Math.atan2(tmp.x,-tmp.z),Math.asin(tmp.y)]
   }
   const landed={...rover}
+  function sequenceFrame(view,state){
+    const scale=software?Math.min(maxRatio,Math.sqrt(530000/(innerWidth*innerHeight))):maxRatio
+    if(renderer.getPixelRatio()!==scale)renderer.setPixelRatio(scale)
+    lighting(null,false,state.stage)
+    if(items)items.visible=false
+    actor.visible=truck.visible=traces.visible=false
+    exterior(state,state.sequence.elapsed,view)
+    if(view.shot==='grid'&&!view.zone)grid.userData.power(false,view.lit>1)
+    // A short wash of light on the entrance and ramp as the breaker engages.
+    if(view.shot==='grid'&&view.lit>view.index){
+      const site=view.site
+      room.position.set(site.x,3.1,site.z+(site.plant?1.7:site.type==='platform'?12:5.6))
+      room.color.setHex(0xff2812)
+      room.intensity=24+view.pulse*90
+    }
+    sun.intensity=2.55
+    hemi.intensity=.43
+    remote.aspect=innerWidth/innerHeight
+    remote.fov=view.fov
+    remote.position.fromArray(view.eye)
+    remote.lookAt(mount.fromArray(view.aim))
+    remote.updateProjectionMatrix()
+    sky.position.copy(remote.position)
+    ground.userData.update(remote.position.x,remote.position.z)
+    sun.target.position.copy(mount)
+    sun.position.copy(mount).add(tmp.set(-60,28,15))
+    renderer.render(scene,remote)
+    lastSignature='';lastPaint=-1
+  }
   function filmFrame(n,f,t){
     const aspect=innerWidth/innerHeight,portrait=aspect<1.05
     const scale=software?Math.min(maxRatio,Math.sqrt(510000/(innerWidth*innerHeight))):maxRatio
@@ -458,5 +479,5 @@ export function startScene(canvas){
     renderer.dispose()
     renderer.forceContextLoss()
   }
-  return {render,titleFrame,filmFrame,project,dispose,roof,parkDish,standBy,pickHeading}
+  return {render,titleFrame,filmFrame,sequenceFrame,project,dispose,roof,parkDish,standBy,pickHeading}
 }
