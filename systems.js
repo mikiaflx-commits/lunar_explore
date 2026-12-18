@@ -1,7 +1,34 @@
+import {zoneAt} from './zones.js'
+import {doorTime} from './doorMotion.js'
+
+// The suit and rover carry their own reserves. Facility oxygen only comes
+// online at the end of a successful seal and pressure test.
+export const newGrid=()=>({power:[false,false],restarted:[false,false],air:[],filling:null})
+export const sealTime=doorTime.airlock,fillTime=3.4
+export const airLevel=seconds=>seconds>=sealTime+fillTime?1:Math.max(0,(seconds-sealTime)/fillTime)
+export const openLock=s=>s?.pressurized===false&&!s.pumping
+export function canService(s){
+  return !!(s?.powered&&s.pressurized&&!s.maintenance)
+}
+export function fillCabin(g,dt,sound){
+  const s=g.indoor
+  if(g.filling==null||!s?.powered||s.pressurized)return false
+  const last=g.filling
+  g.filling=Math.min(sealTime+fillTime,last+dt)
+  if(last<sealTime&&g.filling>=sealTime)sound('pressure')
+  const opening=Math.max(0,1-g.filling/sealTime)
+  s.obj.userData.setDoors(opening,opening)
+  s.obj.userData.setPressure(airLevel(g.filling))
+  if(g.filling<sealTime+fillTime)return false
+  g.air.push(s.id)
+  g.filling=null
+  return true
+}
+
 // Health and oxygen are separate suit resources. Speeds are in metres per second.
 export const hypoxiaRate=8
-export const onSupply=g=>g.drive||!!(g.indoor&&!g.cycling&&g.indoor.type!=='ice')
-export const oxygenRate=g=>(g.indoor?.type==='ice'?2.32:1.6)+Math.abs(g.speed)*.2
+export const onSupply=g=>g.drive||!!g.train?.aboard||!!(g.indoor?.powered&&g.indoor.pressurized&&!g.cycling)
+export const oxygenRate=g=>(g.indoor?.type==='ice'&&!g.indoor.pressurized?2.32:1.6)+Math.abs(g.speed)*.2
 export const exitDamage=speed=>Math.min(100,Math.ceil(.85*speed*speed))
 
 export function stepSuit(g,dt){
@@ -33,10 +60,15 @@ export const validLamp=mode=>validColor(mode)||Number.isInteger(mode)&&mode>=0&&
 // derive both the passage and the lighting together on load or mode changes.
 export function syncStations(g,stations){
   stations.forEach((s,i)=>{
-    s.repaired=i<g.stage
-    s.maintenance=s.repaired||g.maintenance.includes(s.id)
+    const z=zoneAt(s.x,s.z)
+    s.powered=!!g.power?.[z]
+    s.restarted=s.powered&&!!g.restarted?.[z]
+    s.pressurized=s.powered&&!!g.air?.includes(s.id)
+    s.pumping=g.indoor===s&&g.filling!=null
+    s.repaired=s.pressurized&&i<g.stage
+    s.maintenance=s.pressurized&&(s.repaired||g.maintenance.includes(s.id))
     const selected=g.lamps[s.id]
     s.lightMode=s.repaired?(validLamp(selected)?selected:0):s.maintenance?1:2
   })
 }
-export const roomGoal=(s,current)=>s!==current?'out':s.maintenance===false?'lights':'terminal'
+export const roomGoal=(s,current)=>s!==current||s.powered===false?'out':s.maintenance===false?'lights':'terminal'

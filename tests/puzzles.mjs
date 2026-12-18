@@ -25,10 +25,17 @@ assert.deepEqual(addresses,['26187'])
 console.log('Unique solutions across 256 bus states, 1024 carrier settings and 100,000 addresses.')
 
 const paths={
+  westGrid:[...'0012222'].map(i=>'turn'+i),
+  eastGrid:[...'0000011112'].map(i=>'feed'+i+'+'),
+  eastRail:[...'2031'].map(i=>'span'+i),
   power:['line0','line3','line5','line6'],
   relay:['freq+','freq+','phase-','phase-',...Array(10).fill('gain+')],
   ice:[1,0,2,3,1,3,1,0,1].flatMap((n,i)=>Array(n).fill('remoteI'+i)),
   clock:[...'01112222222'].map(k=>'remoteC'+k),
+  train:[...'DBEAC'].map(k=>'wire'+k),
+  seismic:['pad0-','pad0-','pad0-','pad1+','pad1+',...Array(4).fill('pad2-')],
+  pump:['01','12','20','12','20','12','01','12','20'].map(pair=>'pour'+pair),
+  refuge:[...'0235'].map(k=>'med'+k),
   control:[...'26187'].map(k=>'num'+k)
 }
 for(const locale of ['zh','en']){
@@ -49,7 +56,7 @@ for(const locale of ['zh','en']){
     assert.equal(puzzleInput(type,state,'submit').success,false)
   }
 }
-console.log('Five solutions, feedback, localization and JSON round trips passed.')
+console.log('Twelve solutions, feedback, localization and JSON round trips passed.')
 
 // Test the real dialog dispatch and save-slot boundaries without a WebGL view.
 const out=await build({stdin:{resolveDir:fileURLToPath(new URL('../',import.meta.url)),contents:`
@@ -65,14 +72,15 @@ globalThis.document={
 }
 for(const lang of ['zh','en']){
   ui.setLanguage(lang)
-  const g={puzzles:{},extras:{},read:[],taken:[],stage:0,elapsed:300,indoor:null,aimReady:true,cans:2,oxygen:65,menu:''}
+  const g={puzzles:{},extras:{},read:[],heard:[],taken:[],stage:0,elapsed:300,indoor:null,aimReady:true,cans:2,oxygen:65,menu:''}
   let saved=0
   const d=ui.dialogs(g,{release(){},sound(){},save(){saved++},solved(){g.stage++}})
   const check=()=>{
     assert.doesNotMatch(panel.innerHTML,/undefined|NaN/)
+    if(g.stage<ui.stations.length)assert.doesNotMatch(panel.innerHTML,/电磁锤|生命曲线|避难舱|第七席|六名队员|完整背景故事|heartbeats|refuge |seventh knock|full story|maintenance note|维护附录/i)
     if(lang==='en')assert.doesNotMatch(panel.innerHTML,/\p{Script=Han}/u)
   }
-  for(const page of ['pause','restart','help']){
+  for(const page of ['pause','restart','help','caseFile']){
     d.open(page);check()
   }
   d.open('puzzle');d.handle('line0');d.handle('answer')
@@ -86,6 +94,9 @@ for(const lang of ['zh','en']){
   d.handle('puzzleReset')
   for(const s of ui.stations){
     g.indoor=s
+    d.open('story')
+    assert.notEqual(g.menu,'story')
+    assert.equal(d.handle('story'),false)
     for(const page of ['tank','journal','lights','help']){
       d.open(page);check()
     }
@@ -106,10 +117,23 @@ for(const lang of ['zh','en']){
     d.handle('submit');check()
     assert.equal(g.menu,s.type==='control'?'end':'')
   }
-  assert.equal(g.stage,5)
+  assert.equal(g.stage,8)
   assert.ok(panel.innerHTML.includes('data-act="message"'))
-  assert.match(panel.innerHTML,/B-6/)
+  assert.doesNotMatch(panel.innerHTML,/B-6|refuge|避难舱/i)
+  g.read=[]
+  d.open('end');assert.ok(panel.innerHTML.includes('data-act="story"'))
+  d.handle('story');check();assert.match(panel.innerHTML,/B-6/)
+  d.handle('storyBack')
+  g.read=ui.stations.map(s=>s.id)
+  d.open('end')
   d.handle('message');check()
   assert.match(panel.innerHTML,/小栩|Xiaoxu/)
+  g.train={fixed:true,aboard:true,zone:0,moving:true}
+  g.indoor=null
+  g.heard.push('outbound','inbound')
+  for(const page of ['recorder','crew','caseFile','help']){d.open(page);check()}
+  g.train.aboard=false;g.train.moving=false
+  d.open('dispatch');check()
+  assert.match(panel.innerHTML,/data-act="depart"/)
 }
-console.log('Bilingual dialogs, journal actions, five-log bonus and puzzle slot isolation passed.')
+console.log('Bilingual dialogs, journal actions, eight-log bonus and puzzle slot isolation passed.')

@@ -1,12 +1,12 @@
 {
   "name": "lunar-echo",
   "private": true,
-  "version": "1.2.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test:logic": "node tests/routes.mjs && node tests/bulkheads.mjs && node tests/systems.mjs && node tests/treasures.mjs && node tests/events.mjs && node tests/puzzles.mjs",
-    "test:browser": "node tests/audio.mjs && node tests/voice.mjs && node tests/pointer.mjs && node tests/lobby.mjs && node tests/slots.mjs && node tests/playthrough.mjs",
+    "test:logic": "node tests/routes.mjs && node tests/terrain.mjs && node tests/plants.mjs && node tests/stationPower.mjs && node tests/rail.mjs && node tests/bulkheads.mjs && node tests/systems.mjs && node tests/treasures.mjs && node tests/events.mjs && node tests/puzzles.mjs",
+    "test:browser": "node tests/audio.mjs && node tests/voice.mjs && node tests/pointer.mjs && node tests/fullscreen.mjs && node tests/lobby.mjs && node tests/slots.mjs && node tests/playthrough.mjs",
     "test": "npm run build && npm run test:logic && npm run test:browser"
   },
   "dependencies": {

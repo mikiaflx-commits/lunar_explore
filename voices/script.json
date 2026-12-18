@@ -1,15 +1,15 @@
 {
   "intro0": ["earth",
     ["Far Horizon Seven, radio check.", "远舟七号，试一下通话。"],
-    ["Lin's outside. Who's on comms?", "林遥在舱外。谁在值守？"]
+    ["Anyone on this channel?", "这个频道有人吗？"]
   ],
   "intro1": ["xu",
-    ["Hang on. Is that a quake?", "等等。是月震吗？"],
-    ["I've lost six suit feeds.", "六套宇航服的信号都没了。"]
+    ["Hang on.", "等一下。"],
+    ["Did you feel that?", "你感觉到了吗？"]
   ],
   "intro2": ["song",
-    ["The airlock's jammed.", "气闸卡死了。"],
-    ["We're losing pressure in here!", "我们这儿正在失压！"]
+    ["The needle just dropped.", "指针掉下去了。"],
+    ["Hold it there!", "稳住！"]
   ],
   "intro3": ["zhou",
     ["None of the clocks agree.", "几台钟的读数都不一样。"],
@@ -34,8 +34,8 @@
   ],
   "relay": ["zhou",
     ["Kill the mic a second.", "把话筒关一下。"],
-    ["Can you hear that?", "听到那个声音了吗？"],
-    ["It's coming through the floor.", "是从地板底下传来的。"]
+    ["There.", "听。"],
+    ["Did you catch that?", "你听清了吗？"]
   ],
   "ice": ["song",
     ["There's frost inside my visor.", "我的面罩里面结霜了。"],
@@ -65,17 +65,17 @@
   ],
   "logIce": ["song",
     ["Stop the drills!", "停下钻机！"],
-    ["Get the coolant to the pods.", "把冷却液送去低温舱。"],
-    ["The isolation light's on.", "隔离灯亮了。"],
-    ["Zhou, count the people behind you.", "周祺，数一数你身后的人。"]
+    ["Leave the valve open.", "阀门开着。"],
+    ["A little more.", "再开一点。"],
+    ["Right there.", "就这样。"]
   ],
   "logClock": ["zhou",
-    ["A recording can fool your ears.", "录音可以骗过你的耳朵。"],
-    ["So, make up a rhythm.", "试着临时编一段节奏。"],
-    ["Tap it out. See what comes back.", "敲出来，听听会传回什么。"]
+    ["I tried it twice.", "我试了两次。"],
+    ["Same watch.", "同一块表。"],
+    ["Different times.", "两个读数。"]
   ],
   "logControl": ["earth",
-    ["Lin, your daughter asked me something.", "林遥，你女儿问了我一个问题。"],
+    ["Lin, someone asked me something.", "林遥，有人问了我一个问题。"],
     ["Does the sun ever come up on the Moon?", "月亮上也有天亮的时候吗？"],
     ["I told her it does.", "我说有啊。"],
     ["It just takes a little longer.", "只是要多等一会儿。"]
@@ -98,5 +98,44 @@
     ["Dad says they're too small to see from the Moon.", "爸爸说，从月亮上看不到这么小的东西。"],
     ["I turned the light on too.", "我把灯也打开了。"],
     ["Try looking again.", "你再找找。"]
+  ],
+  "outbound": ["xu",
+    ["Leave it there.", "就放在那儿吧。"],
+    ["And leave the light on.", "还有，别关灯。"],
+    ["Just in case.", "万一呢。"]
+  ],
+  "inbound": ["song",
+    ["One second.", "等一秒。"],
+    ["I thought I heard something.", "我好像听到了什么。"],
+    ["There it is.", "又来了。"]
+  ],
+  "seismic": ["zhou",
+    ["Hold still for a moment.", "先别动。"],
+    ["There it goes again.", "又来了。"]
+  ],
+  "pump": ["song",
+    ["Not so fast.", "慢一点。"],
+    ["Easy.", "慢慢来。"]
+  ],
+  "refuge": ["xu",
+    ["Leave that one blank.", "那一栏空着吧。"],
+    ["Just for now.", "先空着。"]
+  ],
+  "logSeismic": ["zhou",
+    ["A short one.", "短的。"],
+    ["Then two long ones.", "然后两下长的。"],
+    ["Wait.", "等等。"]
+  ],
+  "logPump": ["song",
+    ["Can you see the pencil mark?", "能看见铅笔划的线吗？"],
+    ["There, under the glass.", "那里，在玻璃下面。"]
+  ],
+  "logRefuge": ["xu",
+    ["The ink has almost worn off.", "墨水快磨没了。"],
+    ["I can still see the little cup.", "还能看见那个小杯子。"]
+  ],
+  "receipt": ["zhou",
+    ["That was the rail.", "那是铁轨的声音。"],
+    ["It means she made it home.", "说明她平安到家了。"]
   ]
 }

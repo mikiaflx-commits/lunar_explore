@@ -10,7 +10,10 @@ const specs={
   relay:['RF','中继站','RELAY OPERATIONS','载波同步','CARRIER SYNC','#75e9ff',0x70dfff],
   control:['TX','通信中心','EARTH COMMUNICATIONS','地月链路','DEEP SPACE LINK','#74ffd5',0x65ffd8],
   ice:['ICE','冰井站','ICE WELL','冷却管路','THERMAL LOOP','#8bccff',0x69b5ff],
-  clock:['Cs','授时站','TIME LAB','脉冲校时','TIME STANDARD','#ffda81',0xffcf62]
+  clock:['Cs','授时站','TIME LAB','脉冲校时','TIME STANDARD','#ffda81',0xffcf62],
+  seismic:['P/S','地震观测站','SEISMIC ARRAY','到时差','ARRIVAL DELAY','#ffc373',0xffbe67],
+  pump:['O₂','循环泵站','PUMP HOUSE','供气压差','AIR PRESSURE','#7affe0',0x76ffce],
+  refuge:['I/O','深层控制站','DEEP CONTROL','通道遥测','TELEMETRY','#ffa694',0xff9379]
 }
 const ink=0x0d131b, seal=0x202831, iron=0x37434e, blue=0x415971, nickel=0x88969e,
   silver=0xb6c0c7, pearl=0xd0d5d2, orange=0xe76b23, gold=0xd6a061, cyan=0x7de6ff,
@@ -18,7 +21,6 @@ const ink=0x0d131b, seal=0x202831, iron=0x37434e, blue=0x415971, nickel=0x88969e
 const PI=Math.PI, signs=[-1,1], V=(...a)=>new T.Vector3(...a)
 const bright=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false})
 const body=new T.MeshStandardMaterial({roughness:.54,metalness:.31,vertexColors:true})
-surfaceFinish(body)
 const rects={
   main:[0,0,1536,768],rack:[1536,0,512,768],
   header:[0,768,2048,212],oxygen:[0,980,2048,212],log:[0,1192,2048,212],
@@ -28,7 +30,7 @@ const rects={
 function diagnostics(type,existing) {
   if (typeof document==='undefined') return new T.MeshBasicMaterial()
   const [id,title,en,channel,sub,accent]=specs[type]
-  const stationName={power:'POWER',relay:'RELAY',control:'CONTROL',ice:'ICE WELL',clock:'TIME LAB'}[type]
+  const stationName={power:'POWER',relay:'RELAY',control:'CONTROL',ice:'ICE WELL',clock:'TIME LAB',seismic:'SEISMIC',pump:'PUMPS',refuge:'DEEP'}[type]
   const sheet=existing?.map?.image||document.createElement('canvas')
   sheet.width=sheet.height=2048
   const c=sheet.getContext('2d')
@@ -93,6 +95,16 @@ function diagnostics(type,existing) {
         c.save();c.translate(145,106);c.rotate(PI*i/3)
         path([[0,0],[0,72]],dark,9);path([[-20,60],[0,39],[20,60]],dark,8);c.restore()
       }
+    }else if(key==='header'&&type==='refuge'){
+      for(const y of [58,114])path([[87,y],[145,y+34],[203,y]],dark,20)
+    }else if(key==='header'&&type==='seismic'){
+      path([[49,108],[92,108],[104,84],[122,131],[146,40],[166,169],[180,82],[191,108],[238,108]],dark,10)
+    }else if(key==='header'&&type==='pump'){
+      arc(145,105,63,dark,10)
+      for(let i=0;i<5;i++){
+        c.save();c.translate(145,105);c.rotate(i*2*PI/5)
+        path([[0,0],[18,-47]],dark,14);c.restore()
+      }
     }else if(key==='header'){
       arc(145,105,9,dark,11)
       for(const s of [0,PI])for(const r of [39,70])arc(145,105,r,dark,10,s-.84,s+.84)
@@ -123,6 +135,33 @@ function diagnostics(type,existing) {
         }
       }
       graph(54,534,970,48,t=>.68*Math.sin(t*PI*8)+.2*Math.sin(t*73)+.09*Math.sin(t*208),teal)
+    } else if(type==='seismic'){
+      for(let j=0;j<3;j++){
+        const y=274+128*j
+        print('XYZ'[j],82,y,36,accent,700)
+        graph(132,y,859,52,u=>{
+          const d=u-.26-.07*j
+          return .08*Math.sin(119*d)+Math.sin(240*d)*Math.exp(-Math.abs(d)*12)+.25*Math.sin(174*d)*Math.exp(-Math.abs(d-.29)*19)
+        },[teal,accent,pale][j])
+        const x=132+859*(.26+.07*j)
+        path([[x,y-54],[x,y+54]],amber,3,[9,7])
+      }
+    } else if(type==='pump'){
+      for(let j=0;j<3;j++){
+        const x=223+j*321
+        arc(x,378,114,'#294a59',24,PI*.76,PI*2.24)
+        arc(x,378,114,[teal,accent,amber][j],24,PI*.76,PI*(1.68+j*.16))
+        print('ABC'[j],x,378,66,pale,600,'center')
+        print('ΔP  /  kPa',x,552,34,accent,600,'center')
+      }
+    } else if(type==='refuge'){
+      for(let i=0;i<6;i++){
+        const x=61+i%2*482,y=270+Math.floor(i/2)*120
+        const a=12+i*4,b=62+i*3
+        const line=[[0,-25],[a,-25],[a,25],[a+17,25],[a+17,-25],[b,-25],[b,25],[b+9,25],[b+9,-25],[100,-25]]
+        path(line.map(([u,v])=>[x+u*4.48,y-v]),i%2?accent:teal,5)
+      }
+      path([[51,580],[1016,580]],pale,3,[15,11])
     } else if(type==='relay'){
       graph(49,406,976,167,t=>Math.cos(t*PI*8),amber)
       graph(49,406,976,167,t=>.81*Math.sin(t*PI*6),teal)
@@ -205,11 +244,14 @@ function diagnostics(type,existing) {
     print(tr(title+'  /  本地记录',stationName+'  /  RECORDS'),44,77,53)
     fill(40,129,920,3,amber)
     const [entry,stamp,author]={
-      power:[tr('留给夜班的电','Power for the Night Shift'),'02:48:16',tr('许照','Xu Zhao')],
-      relay:[tr('地板下的声音','Beneath the Floor'),'03:02:40',tr('林遥','Lin Yao')],
-      control:[tr('天亮之前','Before Dawn'),'03:18:06',tr('陆航','Lu Hang')],
-      ice:[tr('尘幕以外','Beyond the Dust'),'03:06:11',tr('宋仪','Song Yi')],
-      clock:[tr('迟到的回声','A Delayed Echo'),'03:09:52',tr('周祺','Zhou Qi')]
+      power:[tr('表盘','Meter'),'02:48:16',tr('许照','Xu Zhao')],
+      relay:[tr('底噪','Noise Floor'),'03:02:40',tr('周祺','Zhou Qi')],
+      control:[tr('晨光','Daybreak'),'03:24:06',tr('陆航','Lu Hang')],
+      ice:[tr('白霜','Frost'),'03:06:11',tr('宋仪','Song Yi')],
+      clock:[tr('偏差','Drift'),'03:09:52',tr('周祺','Zhou Qi')],
+      seismic:[tr('余振','Ringdown'),'03:14:27',tr('周祺','Zhou Qi')],
+      pump:[tr('刻度','Scale'),'03:17:09',tr('宋仪','Song Yi')],
+      refuge:[tr('空白行','Blank Row'),'03:19:42',tr('许照','Xu Zhao')]
     }[type]
     ;[entry,tr('记录人','Operator'),tr('维护附录','Maintenance notes')].forEach((line,j)=>{
       fill(40,164+117*j,916,98,j?'#162c38':'#274354')
@@ -241,7 +283,7 @@ function cached(key,make){
 
 // Bake each physically separate equipment bank to a few indexed buffers.
 // The removable bottle gets its own draw calls so its mounts stay in place.
-function workshop(parent,atlas,lamp) {
+function workshop(parent,atlas,lamp,casing,diodes) {
   const batches=new Map(),u=V(0,0,0),tint=new T.Color(),normal=new T.Matrix3()
   let basis=new T.Matrix4()
   function local(p,r,fn) {
@@ -314,7 +356,7 @@ function workshop(parent,atlas,lamp) {
       if(b.col.length)geom.setAttribute('color',new T.Float32BufferAttribute(b.col,3))
       if(b.uv.length)geom.setAttribute('uv',new T.Float32BufferAttribute(b.uv,2))
       geom.setIndex(b.idx)
-      const obj=new T.Mesh(geom,material)
+      const obj=new T.Mesh(geom,material===bright?diodes:material===body?casing:material)
       obj.receiveShadow=material===body
       parent.add(obj)
     }
@@ -485,7 +527,49 @@ function terminal(a,type,color){
     const x=s*2.319
     box(x,1.834,-.165,.729,2.598,.285,seal,.044)
     led(s*1.888,2.202,.127,.021,1.556,white,lamp)
-    if(type==='ice'){
+    if(type==='seismic'){
+      // Damped moving-mass pickups with a separate trace for each axis.
+      panel('rack',x,2.654,.042,.597,.791)
+      box(x,1.473,.018,.661,1.399,.083,ink,.022)
+      for(const v of signs){
+        dial(x+v*.256,1.474,.166,.041,1.234,nickel,[0,0,0])
+        for(const y of [.859,2.089])dial(x+v*.256,y,.166,.063,.117,gold,[0,0,0])
+      }
+      dial(x,1.479,.155,.032,1.137,nickel,[0,0,0])
+      for(let i=0;i<8;i++)dial(x,1.728+i*.042,.155,.131,.02,i%2?copper:gold,[0,0,0])
+      box(x,1.491,.164,.558,.351,.22,iron,.026)
+      led(x,1.493,.282,.358,.086,color)
+      for(const y of [.91,2.105])box(x,y,.168,.683,.081,.167,silver)
+    }else if(type==='pump'){
+      for(let i=0;i<3;i++){
+        const y=.989+i*.812
+        dial(x,y,.041,.319,.117,nickel)
+        dial(x,y,.112,.274,.038,seal)
+        for(let j=-4;j<=4;j++){
+          const z=j*.509
+          box(x+.207*Math.sin(z),y+.207*Math.cos(z),.136,.019,.055,.009,
+            j===4?orange:white,0,bright,[0,0,-z])
+        }
+        const angle=s*(i-1.31)*.78
+        box(x+.084*Math.sin(angle),y+.084*Math.cos(angle),.151,.027,.191,.026,color,0,bright,[0,0,-angle])
+        dial(x,y,.167,.049,.047,orange)
+        for(const v of signs)dial(x+.26*v,y+.297,.074,.037,.162,gold,[0,0,0])
+      }
+    }else if(type==='refuge'){
+      for(let i=0;i<3;i++){
+        const y=1.119+i*.805
+        box(x,y,.034,.663,.711,.112,blue,.025)
+        box(x,y,.117,.558,.563,.094,seal,.014)
+        for(const v of signs){
+          led(x+v*.225,y,.171,.028,.426,color,lamp)
+          dial(x+v*.097,y-.092,.199,.056,.103,nickel)
+          dial(x+v*.097,y-.092,.248,.041,.05,ink)
+        }
+        led(x,y+.128,.173,.219,.038,white)
+        led(x,y+.128,.174,.037,.163,white)
+      }
+      for(const v of signs)hose([[x+v*.097,1.021,.251],[x+v*.097,.934,.396],[x+v*.176,.723,.383],[x+v*.192,.537,.132]],.024,v<0?ink:orange)
+    }else if(type==='ice'){
       cryogenic(a,x,2.026,.109,1.98)
       for(const j of [0,1,2]){
         const xx=x+.188*(j-1)
@@ -670,6 +754,23 @@ function archive(a,type){
         for(const y of [.737,1.53])dial(xx,y,.31,.077,.129,copper,[0,0,0])
         led(xx,1.144,.381,.015,.563,0xffd474)
       }
+    }else if(type==='seismic'){
+      panel('rack',x,2.038,.251,.636,.936)
+      rack(a,x,1.073,.237,3,.702,0xffba5a)
+    }else if(type==='pump'){
+      for(const v of signs){
+        const p=x+v*.173
+        dial(p,1.644,.384,.124,1.798,silver,[0,0,0])
+        for(const y of [.764,1.029,2.182,2.521])dial(p,y,.384,.146,.105,seal,[0,0,0])
+        led(p,1.519,.511,.029,.819,0x64fbce)
+      }
+    }else if(type==='refuge'){
+      for(let j=0;j<3;j++){
+        const y=.967+.574*j
+        box(x,y,.242,.677,.476,.099,seal,.017)
+        for(const s of signs)led(x-.175,y+.052*s,.306,.201,.044,0xff9f80)
+        for(let k=-1;k<=1;k++)led(x+.152,y+.075*k,.303,.177,.029,k?nickel:cyan)
+      }
     }else if(type==='ice'){
       cryogenic(a,x,1.55,.318,1.83)
     }else if(type==='power'){
@@ -707,13 +808,15 @@ export function makeFacilities(type='power',devices){
   const root=new T.Group(),reserve=new T.Group(),spare=new T.Group()
   const atlas=diagnostics(type),color=specs[type][6]
   const lamp=new T.MeshBasicMaterial({color:0xff9951,toneMapped:false})
+  const illumination={value:1},diodes=bright.clone()
+  const casing=surfaceFinish(body.clone(),illumination)
   let english=isEN()
   root.userData.refreshLanguage=()=>{
     if(english===isEN())return
     diagnostics(type,atlas)
     english=isEN()
   }
-  const bank=workshop(root,atlas,lamp),extra=workshop(reserve,atlas,lamp),second=workshop(spare,atlas,lamp)
+  const [bank,extra,second]=[root,reserve,spare].map(group=>workshop(group,atlas,lamp,casing,diodes))
   root.name='Station equipment / '+type
   reserve.name='Removable oxygen reserve'
   root.add(reserve)
@@ -735,7 +838,12 @@ export function makeFacilities(type='power',devices){
   })
   position('journal',.77,[bank],()=>archive(bank,type))
   bank.finish();extra.finish();second.finish()
-  root.userData.setPowered=enabled=>lamp.color.setHex(enabled?0x6dffbc:0xff9951)
+  root.userData.setPowered=(repaired,powered=true)=>{
+    illumination.value=+powered
+    lamp.color.setHex(!powered?0:repaired?0x6dffbc:0xff432d)
+    atlas.color.setHex(powered?0xffffff:0)
+    diodes.color.setHex(powered?0xffffff:0)
+  }
   let explicitCount=false
   root.userData.setTank=taken=>{
     if(!explicitCount)reserve.visible=!taken

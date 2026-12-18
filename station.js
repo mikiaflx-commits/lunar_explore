@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {cladding,castBox} from './station-metal.js';
 import {breachPath} from './sites.js';
+import {doorTime,doorTravel,warningColor,wallLight} from './doorMotion.js';
 
 // All geometry is in local metres. The walking surface is Y=.04, the lock
 // extends from Z=0 to Z=4. The main antenna rotates on two independent shafts.
@@ -18,6 +19,7 @@ const identity = new THREE.Quaternion();
 const transform = (pos,q,scale) => new THREE.Matrix4().compose(pos,q,scale);
 const hull=cladding();
 const lining = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.78, metalness:.08});
+const unlitLining=lining.clone();
 // Simulate bounced light from the overhead strips without adding scene lights.
 lining.onBeforeCompile=shader=>{
   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
@@ -76,7 +78,8 @@ function assembly(parent) {
     put(g,transform(V(x,y,z),q,size),c,mat,null,size);
   }
   function panel(x,y,z,w,h,rect,mat,q=identity) {
-    if(mat.paint && [rects.plate,rects.pv,rects.vent,rects.label,rects.stripe,rects.floor,rects.ventCode,rects.badge,rects.station,rects.caution].includes(rect))mat=mat.paint;
+    // Stencilled safety signs remain readable by suit light during an outage.
+    if(mat.paint && rect!==rects.board && rect!==rects.iceBoard)mat=mat.paint;
     put(square,transform(V(x,y,z),q,V(w,h,1)),0xffffff,mat,rect);
   }
   function strut(a,b,w,d,c,mat=hull,segments=0) {
@@ -121,16 +124,20 @@ function assembly(parent) {
 const rects={
   floor:[1280,1152,768,192],gate:[0,0,1280,280], exit:[0,280,1280,93], badge:[0,373,1280,155], ventCode:[0,528,1280,240], plate:[1280,0,768,768], station:[0,768,1280,192],
   lock:[0,960,1280,192], caution:[0,1152,1280,192], board:[1280,768,768,384],
-  // The ice well has no working pressure readout. Use that atlas space for
-  // directional placards on opposite sides of its collapsed cable rack.
-  towardsRoom:[1280,768,768,96],roomLeft:[1280,864,768,96],
-  towardsYard:[1280,960,768,96],yardRight:[1280,1056,768,96],
+  // In the Ice Well the readouts share this tile with the gallery signs.
+  iceBoard:[1280,768,768,192],
+  towardsRoom:[1280,960,768,48],roomLeft:[1280,1008,768,48],
+  towardsYard:[1280,1056,768,48],yardRight:[1280,1104,768,48],
   pv:[0,1344,1280,704], vent:[1280,1344,768,384], stripe:[1280,1728,768,160],
   label:[1280,1888,768,160]
 };
 
 function signage(type, name, en) {
-  if(typeof document==='undefined')return lights;
+  if(typeof document==='undefined'){
+    const atlas=new THREE.MeshBasicMaterial();
+    atlas.paint=new THREE.MeshLambertMaterial();
+    return atlas;
+  }
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=2048;
   const c=canvas.getContext('2d');
@@ -180,17 +187,13 @@ function signage(type, name, en) {
     }
   });
   block('station','#293036',()=>{
-    fill(27,37,13,118,orange);text(name,105,132,98);text(en,699,123,78,'#c6cbc8',600);
+    fill(27,37,13,118,orange);text(name,105,132,name.length>5?86:98);
+    text(en,699,123,Math.min(78,Math.floor(735/en.length)),'#c6cbc8',600);
     for(const x of [66,1226])for(const y of [29,163])screw(x,y);
   });
   block('lock',ink,()=>{
-    if(type==='ice'){
-      fill(19,22,133,148,'#992e19'); text('×',43,137,124);
-      text('气闸故障',194,130,97,'#ffae84');text('SEALED',714,129,93,'#ffb28c');
-    }else{
-      circle(96,96,59,'#acbabd');circle(96,96,49,ink);circle(96,96,14,'#acbabd');
-      text('气 闸',244,134,107);text('AIRLOCK',602,129,94,'#d6e0dc');
-    }
+    circle(96,96,59,'#acbabd');circle(96,96,49,ink);circle(96,96,14,'#acbabd');
+    text('气 闸',244,134,107);text('AIRLOCK',602,129,94,'#d6e0dc');
   });
   block('caution','#d5ac58',()=>{
     if(type==='ice')text('检修通道    /    SERVICE    →',58,130,89,ink);
@@ -232,6 +235,7 @@ function signage(type, name, en) {
   });
   if(type==='ice'){
     for(const key of ['towardsRoom','roomLeft','towardsYard','yardRight'])block(key,'#07171e',()=>{
+      c.scale(1,.5);
       const right=key==='towardsRoom'||key==='yardRight';
       const inbound=key==='towardsRoom'||key==='roomLeft';
       const tint=inbound?'#ffbd61':'#72ffd4';
@@ -242,8 +246,9 @@ function signage(type, name, en) {
       c.lineTo(78,0);c.lineTo(7,34);c.lineTo(7,8);c.lineTo(-77,8);c.closePath();c.fillStyle=tint;c.fill();
       c.restore();
     });
-  }else block('board','#0a1920',()=>{
-    c.scale(1,.66);
+  }
+  block(type==='ice'?'iceBoard':'board','#0a1920',()=>{
+    c.scale(1,type==='ice' ? .33 : .66);
     text('PRESSURE    /    气压',24,62,42,cyan);
     fill(20,85,728,3,dim);
     for(let i=0;i<10;i++) {
@@ -267,7 +272,8 @@ function signage(type, name, en) {
     c.scale(1,.63);
     fill(25,19,126,207,'#353b3d');
     text('!',73,177,141,'#d8ae5b');
-    text(type==='ice'?'O₂    /    低温储罐':type==='clock'?'Cs    /    原子授时':type==='relay'?'RX    /    中继阵列':'DS    /    深空通信',231,163,96,ink);
+    const notice={seismic:'P/S   /   月震阵列',pump:'O₂    /    循环供气',refuge:'I/O   /   通道遥测'};
+    text(notice[type]||(type==='ice'?'O₂    /    低温储罐':type==='clock'?'Cs    /    原子授时':type==='relay'?'RX    /    中继阵列':'DS    /    深空通信'),231,163,96,ink);
     for(const y of [33,218])screw(1243,y);
   });
   block('ventCode','#bcbfb6',()=>{
@@ -468,9 +474,8 @@ function buildHull(a,atlas,status,type){
   }
 }
 
-function buildLock(root,a,atlas,status,sealed){
-  const glow=sealed?0xff4229:0x8cc9d2;
-  lockMachinery(a,atlas,sealed);
+function buildLock(root,a,atlas,status,board){
+  lockMachinery(a,atlas);
   const {box,pipe,strut,panel,profile}=a;
   box(0,-.111,2.37,4.42,.26,4.95,DARK);
   for(let j=0;j<11;j++){
@@ -493,17 +498,21 @@ function buildLock(root,a,atlas,status,sealed){
       panel(2.278*s,1.61,z,.98,.49,rects.vent,atlas,rotation(0,s*PI/2));
       box(s*1.916,1.62,z,.076,2.68,1.683,0x9aa2a5,lining);
       box(s*1.856,2.261,z,.091,.843,1.499,DARK,lining);
-      if(!sealed)panel(1.8*s,2.26,z,.998,.75,rects.board,atlas,rotation(0,-s*PI/2));
+      panel(1.8*s,2.26,z,.998,.75,board,atlas,rotation(0,-s*PI/2));
     }
     for(const y of [.33,.56])pipe([2.275*s,y,.11],[2.275*s,y,4],.089,DARK);
     // Lit handrails and guides in the pressure chamber.
     pipe([s*1.692,1,.47],[s*1.692,1,3.425],.045,ORANGE,lights);
     for(const z of [.47,1.99,3.425])pipe([s*1.692,1,z],[s*1.94,1,z],.045,BLACK);
-    box(s*1.66,.234,2,.153,.069,3.28,glow,lights);
-    box(s*1.049,3.312,2,.218,.071,3.22,sealed?0x692515:0xd6dfd6,lights);
+    box(s*1.66,.234,2,.153,.069,3.28,0x8cc9d2,lights);
+    box(s*1.049,3.312,2,.218,.071,3.22,0xd6dfd6,lights);
   }
-  const leafSets=[];
+  const leafSets=[],signals=[];
   for(const z of [4,0]){
+    // Each pair of leaves has an independent motor lamp on both faces.
+    const lamp=status.clone();
+    lamp.name=z?'Airlock outer signal':'Airlock inner signal';
+    signals.push({lamp,progress:0});
     const leaves=[];
     leafSets.push(leaves);
     for(const s of sides){
@@ -513,17 +522,12 @@ function buildLock(root,a,atlas,status,sealed){
       box(s*1.58,1.514,z+.161,.154,3.047,.126,ORANGE);
       box(s*1.47,1.522,z+.174,.055,2.98,.101,SEAL);
       for(const y of [.223,2.782])box(s*1.925,y,z+.201,.55,.25,.083,ORANGE);
-      if(!sealed){
-        box(s*1.919,1.69,z+.22,.375,.68,.096,BLACK);
-        panel(s*1.918,1.743,z+.271,.29,.221,rects.board,atlas);
-        box(s*1.923,1.51,z+.278,.266,.047,.039,0xffffff,status);
-      }else{
-        box(s*1.919,1.69,z+.22,.34,.783,.096,STEEL);
-        panel(s*1.919,1.69,z+.271,.69,.189,rects.stripe,atlas,rotation(0,0,PI/2));
-      }
+      box(s*1.919,1.69,z+.22,.375,.68,.096,BLACK);
+      panel(s*1.918,1.743,z+.271,.29,.221,board,atlas);
+      box(s*1.923,1.51,z+.278,.266,.047,.039,0xffffff,lamp);
       for(const y of [1.173,2.428]){
-        box(s*1.479,y,z+.232,.039,.951,.042,glow,lights);
-        box(s*1.492,y,z-.367,.044,.931,.04,glow,lights);
+        box(s*1.479,y,z+.232,.049,.951,.042,0xffffff,lamp);
+        box(s*1.492,y,z-.367,.054,.931,.04,0xffffff,lamp);
       }
       // Each moving door has a physical vision port, with glass on both sides.
       const leaf=new THREE.Group();
@@ -541,49 +545,33 @@ function buildLock(root,a,atlas,status,sealed){
         l.box(0,.797,.079*f,1.302,.72,.047,IVORY);
         l.box(0,.269,.076*f,1.302,.182,.036,DARK);
         l.panel(0,.268,.099*f,1.26,.15,rects.stripe,atlas,rotation(0,f<0?PI:0));
-        l.box(0,2.444,.079*f,1.306,.208,.037,sealed?DARK:ORANGE);
+        l.box(0,2.444,.079*f,1.306,.208,.037,ORANGE);
         l.box(0,2.601,.079*f,1.297,.049,.036,STEEL);
         l.panel(0,2.797,.081*f,.535,.111,rects.label,atlas,rotation(0,f<0?PI:0));
         for(const n of sides){
-          if(!sealed)l.strut([-.105*s,.798+.132*n,.113*f],[.092*s,.798,.113*f],.045,.014,DARK);
+          l.strut([-.105*s,.798+.132*n,.113*f],[.092*s,.798,.113*f],.045,.014,DARK);
           l.box(n*.481,.8,.109*f,.102,.453,.043,STEEL);
           l.box(n*.481,.8,.137*f,.057,.302,.039,BLACK);
           for(const y of [.57,1.034,2.721,2.913])stud(l,n*.566,y,.11*f,.024,DARK,f<0);
         }
       }
-      l.box(0,1.745,0,.711,.71,.021,sealed?BLACK:0x346275,sealed?hull:glass);
+      l.box(0,1.745,0,.711,.71,.021,0x346275,glass);
       l.finish();
       leaf.position.z=z-.11;
     }
     profile([[-2.26,3],[2.26,3],[2.26,3.14],[1.72,3.68],[-1.72,3.68],[-2.26,3.14]],z-.361,.58,DARK);
     box(0,3.343,z+.225,3.149,.51,.064,BLACK);
-    panel(0,3.345,z+.265,sealed?2.73:1.977,sealed?.414:.306,rects.lock,atlas);
+    panel(0,3.345,z+.265,1.977,.306,rects.lock,atlas);
     panel(0,3.355,z-.369,2.134,.324,rects.lock,atlas,rotation(0,PI));
-    box(0,3.03,z+.248,1.57,.046,.094,sealed?glow:0xffffff,sealed?lights:status);
-    box(0,3.03,z-.375,1.57,.046,.092,sealed?glow:0xffffff,sealed?lights:status);
-  }
-  if(sealed){
-    // Failed hydraulic locks. Solid covers and crossed safety bars are bolted
-    // through both jambs. There is no moving actuator or pressure-gauge UI.
-    for(const leaves of leafSets)leaves.forEach((leaf,i)=>{leaf.position.x=sides[i]*.717;});
-    for(const z of [4.155,-.381])for(const s of sides){
-      strut([-1.601,1.496+s*1.09,z+s*.029],[1.601,1.496-s*1.09,z+s*.029],.181,.077,0x853820);
-      strut([-1.501,1.496+s*1.024,z+s*.029+.044],[1.501,1.496-s*1.024,z+s*.029+.044],.048,.011,0xe5a966);
-      for(const f of sides){
-        box(f*1.631,1.496+s*1.089,z,.253,.311,.211,BLACK);
-        pipe([f*1.631,1.496+s*1.089,z-.128],[f*1.631,1.496+s*1.089,z+.128],.071,ALLOY,hull,6);
-      }
-    }
-    box(0,1.473,4.265,1.803,.422,.113,BLACK);
-    panel(0,1.471,4.327,1.688,.261,rects.caution,atlas);
-    root.userData.setPressure=()=>{};
-    root.userData.setDoors=()=>{};
-    return;
+    box(0,3.03,z+.248,1.57,.066,.094,0xffffff,lamp);
+    box(0,3.03,z-.375,1.57,.066,.092,0xffffff,lamp);
   }
   const gauges=[];
+  let powered=true,pressurized=true;
   for(const s of sides){
     box(1.849*s,1.424,2,.099,.19,2.87,BLACK);
     const gauge=new THREE.Mesh(new THREE.BoxGeometry(.062,.094,2.661),new THREE.MeshBasicMaterial({color:BLUE,toneMapped:false}));
+    gauge.material.name='Lock pressure gauge';
     gauge.position.set(1.794*s,1.423,2);
     gauges.push(gauge); root.add(gauge);
   }
@@ -592,25 +580,43 @@ function buildLock(root,a,atlas,status,sealed){
     for(const gauge of gauges){
       gauge.scale.z=level;
       gauge.position.z=3.33-1.33*level;
-      gauge.material.color.setHex(level<.96?GOLD:BLUE);
+      gauge.material.color.setHex(!powered?0:!pressurized?0xff432d:level<.96?GOLD:BLUE);
+    }
+  };
+  const refreshSignals=()=>{
+    for(const {lamp,progress} of signals){
+      // Both leaves can be held open while the room is vented. A fully
+      // retracted leaf alone is not sufficient for a green signal.
+      if(!powered)lamp.color.setHex(0);
+      else if(!pressurized&&(progress===0||progress===1))lamp.color.setHex(0xff432d);
+      else if(!progress)lamp.color.copy(status.color);
+      else lamp.color.setHex(progress===1?0x65ffe0:warningColor(progress,doorTime.airlock));
     }
   };
   root.userData.setDoors=(outer,inner)=>{
     for(let i=0;i<2;i++){
-      const t=THREE.MathUtils.clamp(i===0?outer:inner,0,1);
+      signals[i].progress=i===0?outer:inner;
+      const t=doorTravel(signals[i].progress);
       leafSets[i].forEach((leaf,j)=>{
         leaf.position.x=sides[j]*(.718+1.083*t);
         leaf.scale.x=1-.529*t;
       });
     }
+    refreshSignals();
   };
   root.userData.setPressure(0);
   root.userData.setDoors(0,0);
+  return (live,ready)=>{
+    powered=live;pressurized=ready;
+    root.userData.setPressure(gauges[0].scale.z);
+    refreshSignals();
+  };
 }
 
 const metadata={
-  power:['能源站','POWER'],relay:['中继站','RELAY'],control:['通信中心','COMMS'],
-  ice:['冰井站','ICE WELL'],clock:['授时站','TIMING']
+  power:['能源站','POWER BUS'],relay:['中继站','RELAY'],control:['通信中心','COMMS'],
+  ice:['冰井站','ICE WELL'],clock:['授时站','TIMING'],
+  seismic:['地震观测站','SEISMIC ARRAY'],pump:['循环泵站','PUMP HOUSE'],refuge:['深层控制站','DEEP CONTROL']
 };
 const atlases=new Map();
 function markings(type){
@@ -622,23 +628,42 @@ export function makeStation(type='power'){
   const root=new THREE.Group();
   root.name='Station / '+type;
   const status=new THREE.MeshBasicMaterial({color:0xff432d,toneMapped:false});
-  const atlas=markings(type);
+  status.name='Station circuit';
+  const source=markings(type),atlas=source.clone();
+  atlas.name='Pressure displays';
+  atlas.paint=source.paint;
   const a=assembly(root);
   if(type==='power')buildHull(a,atlas,status,type);
   else pressureHull(a,atlas,status,type);
-  buildLock(root,a,atlas,status,type==='ice');
+  const refreshLock=buildLock(root,a,atlas,status,type==='ice'?rects.iceBoard:rects.board);
   if(type==='power')a.local([0,.86,-1.54],identity,()=>buildArray(a,atlas));
 
   if(type==='control')buildAntenna(root,a);
   a.finish();
-  // Door-header status lamps follow the deck. Pressure gauges and the
-  // failed ice airlock keep their independent safety colours.
-  let powered=false,override=null;
-  const refresh=()=>status.color.set(override??(powered?0x6effc0:0xff432d));
-  root.userData.setPowered=value=>{powered=value;refresh()};
+  // Share the painted geometry, never the live switch. Each circuit covers
+  // the facade, high mast beacons, antenna and service tunnel of one site.
+  const strips=[],liners=[];
+  root.traverse(mesh=>{
+    if(mesh.material===lights)strips.push(mesh);
+    if(mesh.material===lining)liners.push(mesh);
+  });
+  let repaired=false,powered=true,pressurized=true,override=null;
+  const refresh=()=>{
+    status.color.set(!powered?0:!pressurized?0xff432d:override??(repaired?0x6effc0:0xff432d));
+    for(const mesh of strips)mesh.material=powered&&repaired&&!override?lights:status;
+    for(const mesh of liners)mesh.material=powered?lining:unlitLining;
+    atlas.color.setHex(!powered?0:pressurized?0xffffff:0xff6449);
+    refreshLock(powered,pressurized);
+  };
+  root.userData.setPowered=(fixed,live=true,ready=true)=>{
+    if(repaired===fixed&&powered===live&&pressurized===ready)return;
+    repaired=fixed;powered=live;pressurized=ready;
+    refresh();
+  };
   root.userData.setLampColor=ink=>{
     if(ink!==override){override=ink;refresh()}
   };
+  refresh();
   return root;
 }
 
@@ -896,6 +921,9 @@ export function makePerimeter(type){
   const {box,local,pipe,panel,strut,profile}=a;
   const stripe=type==='clock'?0xe0a34a:0x4289ad;
   const lamps=new THREE.MeshBasicMaterial({color:ORANGE,toneMapped:false});
+  const beacons=new THREE.MeshBasicMaterial({toneMapped:false});
+  beacons.name='Yard perimeter beacons';
+  lamps.name='Vehicle gate signal';
   root.name='Dust shield / '+type;
   function run(x,z,angle,span,count){
     local([x,0,z],rotation(0,angle),()=>{
@@ -926,7 +954,7 @@ export function makePerimeter(type){
         box(px,3.859,0,.38,.526,.724,ORANGE);
         if(i%2===0){
           box(px,4.524,0,.431,.283,.442,STEEL);
-          box(px,4.729,0,.263,.194,.282,0xff9639,lights);
+          box(px,4.729,0,.263,.194,.282,0xffffff,beacons);
         }
       }
     });
@@ -1029,18 +1057,39 @@ export function makePerimeter(type){
     panel(0,5.83,31+s*.901,2.774,.606,rects.gate,atlas,rotation(0,s<0?PI:0));
   }
   a.finish();
+  let powered=true,restarted=true,progress=0;
+  wallLight(beacons.color,powered,restarted,0);
+  const refresh=()=>{
+    if(!powered)lamps.color.setHex(0);
+    else if(progress>0&&progress<1)lamps.color.setHex(warningColor(progress,doorTime.yardGate));
+    else if(!restarted)lamps.color.copy(beacons.color);
+    else lamps.color.setHex(progress===1?0x64ffd5:0xff6328);
+  };
+  root.userData.setPower=(live=true,normal=true,t=0)=>{
+    if(powered===live&&restarted===normal&&(!live||normal))return;
+    powered=live;restarted=normal;
+    wallLight(beacons.color,live,normal,t);
+    refresh();
+  };
   root.userData.setOpen=fraction=>{
-    const q=THREE.MathUtils.clamp(fraction,0,1);
+    progress=fraction;
+    const q=doorTravel(fraction);
     moving.forEach((leaf,i)=>{leaf.position.x=sides[i]*(3.09+6.111*q);});
-    lamps.color.setHex(q>.98?0x64ffd5:q<.02?0xff6328:0xffb638);
+    refresh();
   };
   root.userData.setOpen(0);
   return root;
 }
 
-// The four newer stations have different plans. These X/Z outlines run from
+// The outlying stations have different plans. These X/Z outlines run from
 // the front port clockwise. A shared pressure joint fits the same EVA lock.
 const plans={
+  seismic:{h:5.95,paint:0xce8031,skin:0x87859a,line:0xffcf71,
+    path:[[-6.44,0],[6.44,0],[13.05,-5.21],[13.05,-19.37],[7.35,-25.91],[-7.35,-25.91],[-13.05,-19.37],[-13.05,-5.21]]},
+  pump:{h:6.43,paint:0x107f77,skin:0xbbd0ca,line:0x6fffd9,
+    path:[[-10.2,0],[10.2,0],[16.23,-4.68],[16.23,-21.15],[14.26,-22.68],[-14.26,-22.68],[-16.23,-21.15],[-16.23,-4.68]]},
+  refuge:{h:6.22,paint:0xb4382a,skin:0xe9decb,line:0xffb98e,
+    path:[[-6.93,0],[6.93,0],[6.93,-11.21],[12.26,-15.88],[12.26,-26.63],[10.03,-28.88],[-7.5,-28.88],[-7.5,-21.98],[-12.26,-17.19],[-12.26,-6.45]]},
   relay:{h:6.68,paint:0xb34526,skin:0xd0cbbd,line:0xffa56a,
     path:[[-9.52,0],[9.52,0],[14.23,-4.5],[14.23,-24.653],[12.754,-26.73],[-12.754,-26.73],[-14.23,-24.653],[-14.23,-4.5]]},
   control:{h:5.627,paint:0x226986,skin:0x9baeb4,line:0x69ebff,
@@ -1152,6 +1201,168 @@ function pressureHull(a,atlas,status,type){
   if(bridge)commandWings(a,atlas);
   if(cryo)iceRig(a,atlas);
   if(timing)clockDome(a,atlas);
+  if(type==='seismic')surveyLattice(a,atlas);
+  if(type==='pump')airRecycling(a,atlas);
+  if(type==='refuge')shaftHead(a,atlas);
+}
+
+// Three optical survey heads sight the outlying geophones. The masts
+// sit over the broad part of the hexagonal deck, outside its isolation pit.
+function surveyLattice(a,atlas){
+  const {box,panel,strut,pipe,local}=a,paint=0xd58a2e;
+  const core=[0,6.37,-12.43];
+  pipe([0,5.81,core[2]],core,3.94,DARK,hull,32);
+  pipe(core,[0,6.66,core[2]],3.56,paint,hull,32);
+  pipe([0,6.66,core[2]],[0,7.87,core[2]],2.74,STEEL,hull,32);
+  for(let k=0;k<16;k++)local(core,rotation(0,k*PI/8),()=>{
+    box(0,.69,2.77,.72,1.03,.32,IVORY);
+    box(0,1.26,2.74,.66,.081,.38,0xffcb67,lights);
+  });
+  for(const [x,z,height] of [[-8.44,-8.63,7.42],[8.44,-8.63,7.42],[0,-21.27,13.44]]){
+    strut(core,[x,6.36,z],.92,.57,DARK);
+    strut([0,6.71,-12.43],[x,6.7,z],.38,.19,paint);
+    local([x,5.95,z],identity,()=>{
+      const rise=height-.56;
+      for(const [y,r,d,color] of [[.11,2.7,.38,DARK],[.45,2.34,.29,paint],[.81,1.97,.55,STEEL],
+        [rise,.84,.45,BLACK],[rise+.38,1.211,.32,paint],[rise+.74,1.07,.46,SNOW]]){
+        pipe([0,y-.5*d,0],[0,y+.5*d,0],r,color,hull,24);
+      }
+      for(let i=0;i<3;i++)local([0,0,0],rotation(0,i*PI*2/3),()=>{
+        const count=Math.round(rise/1.65);
+        const point=(j,s)=>{
+          const h=j/count,d=1.48-h*.84;
+          return [d*s*.86,1+(rise-1)*h,d*.5];
+        };
+        pipe(point(0,1),point(count,1),.151,IVORY);
+        for(let j=0;j<count;j++){
+          strut(point(j,-1),point(j,1),.107,.13,paint);
+          pipe(point(j,j%2?1:-1),point(j+1,j%2?-1:1),.084,j%2?ALLOY:paint);
+        }
+        pipe([0,.15,2.415],[0,rise-.154,.54],.031,STEEL);
+        box(0,.87,1.54,1.67,.76,.212,DARK);
+        panel(0,.883,1.655,1.375,.388,rects.stripe,atlas);
+      });
+      local([0,rise+1.46,0],rotation(-.135,Math.sign(x)*.503),()=>{
+        box(0,.09,0,1.55,1.23,1.95,STEEL);
+        box(0,.74,0,1.75,.183,2.07,SNOW);
+        for(const [p,r,d,col] of [[.93,.63,.48,DARK],[1.39,.66,.21,paint],[1.59,.56,.18,BLACK],[1.75,.38,.041,BLUE]]){
+          pipe([0,.04,p],[0,.04,p+d],r,col,col===BLUE?lights:hull,20);
+        }
+        for(const s of sides){
+          box(.94*s,0,0,.34,1.33,1.64,paint);
+          pipe([s*.78,.01,0],[s*1.23,.01,0],.41,ALLOY,hull,12);
+        }
+      });
+      pipe([0,rise+2.21,0],[0,rise+3.15,0],.069,ALLOY);
+      pipe([0,rise+3.01,0],[0,rise+3.32,0],.137,0xff6944,lights);
+    });
+    for(const s of sides)pipe([x,5.95+height,z],[s*5.82,6.84,-13],.044,ALLOY);
+  }
+  for(const s of sides){
+    local([s*3.9,6.08,-3.31],rotation(0,0,.217*s),()=>{
+      box(0,.92,0,6.2,.28,4.51,DARK);
+      panel(0,1.071,0,6.11,4.39,rects.pv,atlas,rotation(-PI/2));
+      for(const d of sides)box(2.15*d,.27,0,.24,1.15,3.92,ALLOY);
+    });
+  }
+}
+
+// Three pressure vessels with dished end caps and a shared supply manifold.
+function airRecycling(a,atlas){
+  const {box,panel,strut,pipe,put}=a,green=0x12766f;
+  for(let j=-1;j<=1;j++){
+    const x=j*8.85,y=j?9.54:10.68,r=j?2.59:3.21;
+    pipe([x,y,-18.64],[x,y,-5.17],r,IVORY,hull,36);
+    for(const s of sides){
+      const end=s>0?-5.17:-18.64;
+      put(tankCap,transform(V(x,y,end),rotation(s*PI/2),V(r,1.69,r)),SNOW);
+      pipe([x,y,end-.151],[x,y,end+.151],r+.115,green,hull,36);
+      pipe([x,y,end+1.32*s],[x,y,end+1.94*s],.848,DARK,hull,20);
+      pipe([x,y,end+1.95*s],[x,y,end+2.054*s],.677,green,hull,20);
+      pipe([x,y,end+2.05*s],[x,y,end+2.08*s],.413,STEEL,hull,16);
+      for(let i=0;i<8;i++){
+        const u=x+.545*Math.cos(i*PI/4),v=y+.545*Math.sin(i*PI/4);
+        pipe([u,v,end+1.98*s],[u,v,end+2.163*s],.092,IVORY,hull,6);
+      }
+    }
+    for(const z of [-6.99,-11.93,-16.9]){
+      box(x,6.66,z,r*2.29,.51,1.16,BLACK);
+      pipe([x,y,z-.22],[x,y,z+.22],r+.132,STEEL,hull,36);
+      pipe([x,y,z-.092],[x,y,z+.092],r+.151,green,hull,36);
+      for(const s of sides){
+        strut([x+s*r*.93,6.75,z],[x+s*r*.77,y-r*.44,z],.45,.64,DARK);
+        box(x+s*r*.99,7.14,z,.26,.197,.74,0x7effe8,lights);
+      }
+    }
+    hose(a,[[x,y,-3.14],[x,y,-2.71],[x,y-.54,-2.09],[x,7.28,-2.09],[x,6.98,-1.43]],.233,green);
+    for(const s of sides){
+      const h=y+r+.18;
+      pipe([x+s*.554,h,-5.08],[x+s*.554,h,-18.575],.075,ALLOY);
+      for(const z of [-5.14,-10,-14,-18.5])box(x+s*.554,h-.176,z,.129,.411,.215,DARK);
+    }
+  }
+  pipe([-9.41,6.99,-1.342],[9.41,6.99,-1.342],.361,green,hull,16);
+  for(let i=-5;i<=5;i++)pipe([i*1.778-.096,6.99,-1.342],[i*1.778+.096,6.99,-1.342],.441,ALLOY);
+  for(const s of sides){
+    const x=s*13.77;
+    for(let j=0;j<6;j++){
+      const z=-5.94-j*2.842;
+      box(x,7.422,z,3.077,2.146,2.611,STEEL);
+      box(x,8.576,z,3.2,.19,2.68,IVORY);
+      panel(x,8.684,z,2.92,2.31,rects.vent,atlas,rotation(-PI/2));
+      panel(x+1.552*s,7.43,z,2.379,1.812,rects.vent,atlas,rotation(0,s*PI/2));
+    }
+    hose(a,[[s*9,11.2,-8.4],[s*7.8,12.51,-8.4],[s*4,12.51,-8.4],[s*1.93,11.57,-8.4]],.359,STEEL);
+  }
+}
+
+// The lift headframe stands over a circular receiver. Paired sheaves and
+// descending cables explain the otherwise enclosed underground connection.
+function shaftHead(a,atlas){
+  const {box,panel,strut,pipe,put}=a,red=0xa83928;
+  const z=-17.91;
+  for(const [base,r,h,col] of [[6.16,5.38,.54,DARK],[6.65,4.76,2.83,IVORY],[6.87,4.91,.34,red],
+    [8.061,4.799,.683,BLACK],[9.401,4.938,.31,red],[9.69,4.22,.21,ALLOY],[9.901,2.63,.18,SEAL]]){
+    pipe([0,base,z],[0,base+h,z],r,col,hull,36);
+  }
+  for(let j=0;j<24;j++)a.local([0,0,z],rotation(0,j*PI/12),()=>{
+    box(0,8.04,4.792,.213,2.753,.34,STEEL);
+    box(.653,8.4,4.791,.817,.089,.118,j%3?BLUE:0xffa16d,lights,rotation(0,.134));
+  });
+  const rim=new THREE.TorusGeometry(1.874,.169,6,36);
+  for(const s of sides){
+    const x=s*1.64,y=17.94;
+    for(const v of sides){
+      const a=[5.69*s,6.19,z+v*6.37],b=[2.82*s,17.91,z+v*1.41];
+      strut(a,b,.66,.74,red);
+      strut([5.232*s,6.26,z+v*6.37],[2.37*s,17.91,z+v*1.41],.23,.46,IVORY);
+      strut(b,[-b[0],b[1],b[2]],.39,.413,STEEL);
+      for(let j=0;j<4;j++){
+        const t=j/4,u=t+.25;
+        const point=(w,f)=>[s*(5.69-2.87*w),6.19+11.72*w,z+f*(6.37-4.96*w)];
+        strut(point(t,v),point(u,-v),.177,.196,ALLOY);
+        strut(point(u,v),point(u,-v),.187,.203,DARK);
+      }
+    }
+    for(const d of [-.29,.29])put(rim,transform(V(x+d,y,z),rotation(0,PI/2),V(1,1,1)),red);
+    for(let j=0;j<10;j++)strut([x,y,z],[x,y+1.93*Math.sin(j*PI/5),z+1.93*Math.cos(j*PI/5)],.232,.127,STEEL);
+    for(const v of sides)pipe([x,y,z+v*1.876],[x,9.776,z+v*1.876],.079,BLACK);
+    pipe([x-.53,y,z],[x+.53,y,z],.42,IVORY,hull,16);
+    box(s*2.73,18.24,z,1.393,1.487,3.613,IVORY);
+    box(s*2.73,18.07,z+1.795,1.212,.562,.097,red);
+    pipe([s*2.91,18.91,z],[s*2.91,20.51,z],.078,DARK);
+    pipe([s*2.91,20.47,z],[s*2.91,20.81,z],.14,0xff5c41,lights);
+  }
+  pipe([-3.94,17.94,z],[3.94,17.94,z],.301,STEEL,hull,16);
+  box(0,7.551,-5.69,9.89,2.96,7.78,IVORY);
+  box(0,8.928,-5.69,10.13,.33,7.91,red);
+  for(const s of sides){
+    panel(s*3.109,7.503,-1.778,2.784,1.71,rects.vent,atlas);
+    box(s*3.109,8.532,-1.75,2.731,.095,.12,0xffb390,lights);
+  }
+  box(0,7.546,-1.734,2.62,2.341,.235,BLACK);
+  for(const y of [7.01,7.69])for(const s of sides)
+    strut([0,y,-1.559],[s*.854,y+.466,-1.559],.25,.198,SNOW,lights);
 }
 
 function relayDecks(a,atlas){
@@ -1634,7 +1845,7 @@ function porthole(a,x,y){
   }
 }
 
-function lockMachinery(a,atlas,sealed){
+function lockMachinery(a,atlas){
   const {box,pipe,strut,local,panel}=a;
   // Flanged collar, flexible umbilicals, handholds and cam latches.
   for(const s of sides){
@@ -1654,7 +1865,7 @@ function lockMachinery(a,atlas,sealed){
       pipe([x,.214,4.243],[x,.309,4.243],.037,BLACK);
       pipe([x,2.799,4.243],[x,2.969,4.243],.036,BLACK);
     }
-    const signal=sealed?0xff3926:0xf6e1bb;
+    const signal=0xf6e1bb;
     box(s*1.905,3.145,4.235,.387,.154,.193,STEEL);
     box(s*1.905,3.145,4.338,.225,.073,.022,signal,lights);
     strut([s*2.181,3.047,4.278],[s*1.672,3.622,4.278],.095,.102,ALLOY);

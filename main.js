@@ -6,6 +6,8 @@ import {yard,depots,inBreach} from './sites.js'
 import {openingFilm} from './intro.js'
 import {lockMessage} from './airlock.js'
 import {callRover,travelGoal,atGate} from './drive.js'
+import {plants} from './plants.js'
+import {newGrid,openLock,fillCabin,sealTime,fillTime,airLevel,canService} from './systems.js'
 import {exitDamage,oxygenRate,stepSuit,onSupply,roomGoal,syncStations,validLamp} from './systems.js'
 import {deckMap,deckFor,safeDeckPosition,canUse,lifting} from './deck.js'
 import {presets} from './lighting.js'
@@ -13,8 +15,12 @@ import {createAntenna} from './antenna.js'
 import {startScene,player as p,rover as r,stations,range,heading,clamp,delta,resetPitch} from './world.js'
 import {heightAt} from './terrain.js'
 import {movement} from './movement.js'
+import {mouseLook} from './mouse.js'
+import {fullscreen} from './fullscreen.js'
 import {drawCompass,drawRadar} from './navigation.js'
 import {dialogs,$,icon,key} from './dialogs.js'
+import {railState,railObjective,railParking,trainSpeed,trainX,advanceTrain,advanceDock,depart,disembark,nearExit,platformNear,transitTime,railPhase,door,gateProgress} from './rail.js'
+import {zoneAt,stops,trackZ} from './zones.js'
 import {AudioSystem} from './audio.js'
 import {createRadio} from './radio.js'
 
@@ -23,7 +29,7 @@ const bank=saveBank(),audio=new AudioSystem(),world=$('world')
 const sound=name=>audio.play(name)
 const radio=createRadio(audio)
 const spawn={...p},parking={...r}
-const defaults=()=>({here:p,found:[],puzzles:{},extras:{},heard:[],taken:[],read:[],cans:2,lookTime:0,tank:false,health:100,failure:'',exitSpeed:0,maintenance:[],lamps:{},aimReady:false,stage:0,elapsed:0,active:false,first:false,indoor:null,cycling:null,speed:0,steer:0,drive:false,oxygen:100,path:null,drag:false})
+const defaults=()=>({...newGrid(),here:p,train:railState(),found:[],puzzles:{},extras:{},heard:[],taken:[],read:[],cans:2,lookTime:0,tank:false,health:100,failure:'',exitSpeed:0,maintenance:[],lamps:{},aimReady:false,stage:0,elapsed:0,active:false,first:false,indoor:null,cycling:null,sealing:null,speed:0,steer:0,drive:false,oxygen:100,path:null,drag:false})
 const g={...defaults(),slot:null,menu:'',muted:false,music:true}
 let scene,antenna,film,time=0,toastEnd=0,nextAuto=15
 Object.defineProperty(g,'captions',{get:()=>radio.captions})
@@ -37,16 +43,20 @@ function updateStations(animateRepair=false){
   scene.parkDish(g.aimReady||g.stage>=2)
   stations.forEach((s,i)=>{
     if(!animateRepair)s.shield?.userData.update(s.maintenance,0,false,s.repaired,true)
-    s.obj.userData.setPowered(i<g.stage)
-    s.obj.userData.setDoors(0,0)
-    s.obj.userData.setPressure(g.indoor===s&&s.type!=='ice'?1:0)
+    s.obj.userData.setPowered(s.repaired,s.powered,s.pressurized)
+    const open=s.pumping?Math.max(0,1-g.filling/sealTime):Number(openLock(s))
+    s.obj.userData.setDoors(open,open)
+    s.obj.userData.setPressure(s.pumping?airLevel(g.filling):Number(s.pressurized&&g.indoor===s))
   })
   if(g.cycling){
     const c=g.cycling
     c.s.obj.userData.setDoors(c.outer,c.inner)
     c.s.obj.userData.setPressure(c.pressure)
   }
-  for(const s of depots)s.perimeter.userData.setOpen(s.gate)
+  for(const s of depots){
+    if(!s.restarted){s.gate=1;s.on=true}
+    s.perimeter.userData.setOpen(s.gate)
+  }
   const linked=g.stage===stations.length
   $('link').innerHTML=icon(linked?'linkOn':'linkOff')+'<span>'+(linked?t('已连接地球','Earth online'):t('地球失联','Link lost'))+'</span>'
   $('link').style.color=linked?'var(--ice)':''
@@ -57,13 +67,32 @@ function save(){
   nextAuto=time+15
   return bank.save(g,p,r)
 }
-function solved(){
+function solved(type){
+  const zone=g.train.zone
+  if(type===plants[zone].id){
+    if(g.drive||g.indoor||g.train.aboard||range(p,plants[zone])>2.8)return
+    g.power[zone]=true
+    updateStations();save();sound('solved')
+    toast(plants[zone].name+t(' · 已接入应急供电',' · Emergency grid online'),4)
+    return
+  }
+  if(type==='train'||type==='eastRail'){
+    if(!g.power[zone]||g.restarted[zone]||!platformNear(p,zone))return
+    g.restarted[zone]=true
+    g.train.fixed=true;g.train.unlock=0;g.train.seal=1
+    updateStations();save();sound('solved');sound('platform')
+    return
+  }
+  if(!g.indoor?.maintenance||g.indoor!==stations[g.stage]||type!==g.indoor.type)return
   // Old guidance messages must not reappear when the console closes.
   toast('',0)
   g.stage++;save();updateStations(true);sound('lift')
   if(g.stage<stations.length){sound('solved');return}
   sound('victory')
-  radio.play('end',{id:'saved',gap:.46},{id:'reply',gap:.65,after:'seventh'},{id:'last',gap:4.45})
+}
+function storyAudio(){
+  if(g.stage!==stations.length)return
+  radio.play('story',{id:'saved',gap:.46},{id:'reply',gap:.65,after:'seventh'},{id:'last',gap:4.45},{id:'receipt',gap:1.6})
   if(!radio.busy)sound('seventh')
 }
 function fail(cause){
@@ -90,23 +119,34 @@ function dismounted(speed){
   save()
 }
 function rescue(revive=false){
+  if(g.train.aboard)return
+  const east=zoneAt(p.x,p.z)===1
   radio.stop()
   ctrl.stop()
   Object.assign(p,spawn);Object.assign(r,parking)
-  Object.assign(g,{cycling:null,indoor:null,drive:false,oxygen:100,lookTime:0})
+  if(east){
+    Object.assign(p,{x:stops[1],z:trackZ+13})
+    Object.assign(r,railParking(1))
+  }
+  Object.assign(g,{cycling:null,sealing:null,filling:null,indoor:null,drive:false,oxygen:100,lookTime:0})
   if(revive){
     g.health=100;g.failure='';g.exitSpeed=0;g.active=false
     $('hud').hidden=false
     $('injury').className=''
   }
   updateStations();save()
+  if(east){
+    toast(t('回声谷站 · 氧气已补满，进度已保留','Echo Basin · Oxygen restored, progress kept'));sound('enter');return
+  }
   if(revive){toast(t('已在着陆点复活 · 调查进度已保留','Revived at the landing site · Progress kept'));sound('enter');return}
   toast(t('应急救援已将你和月球车送回着陆点，氧气补满，任务进度保留。','Rescued with your rover. Oxygen restored and progress kept.'),6);sound('radio')
 }
 function reset(){launch(g.slot,true)}
 const ctrl=movement(g,sound,toast,dismounted)
-const ui=dialogs(g,{release:ctrl.release,solved,sound,reset,save,voice:(scene,id)=>radio.play(scene,id),stopVoice:radio.stop})
-const lobby=createLobby(g,bank,audio,launch,radio)
+const mouse=mouseLook(world,g,look)
+const toggleFullscreen=fullscreen()
+const ui=dialogs(g,{release:ctrl.release,resume:mouse.resume,solved,sound,reset,save,storyAudio,voice:(scene,id)=>radio.play(scene,id),stopVoice:radio.stop})
+const lobby=createLobby(g,bank,audio,launch,radio,mouse.resume)
 function home(){
   $('injury').className=''
   radio.stop()
@@ -123,7 +163,8 @@ function launch(slot,newGame){
   ctrl.stop();ui.reset()
   Object.assign(p,spawn);Object.assign(r,parking);Object.assign(g,defaults(),{slot,menu:''})
   for(const s of depots){s.on=false;s.gate=0}
-  if(!newGame)bank.load(g,p,r)
+  if(newGame)p.body=p.yaw=heading(p,plants[0])
+  else bank.load(g,p,r)
   if(!newGame&&!g.heard.includes('call'))g.heard.push('call')
   toastEnd=0;nextAuto=time+15
   updateStations()
@@ -142,6 +183,7 @@ function onAim(mode,ok){
     toast(ok?t('天线练习完成　·　已返回原任务','Training complete · Back to mission'):t('已退出天线练习','Training closed'),2.6)
   }else if(ok){save();ui.open('puzzle')}
   else toast(t('已退出校准，按 E 可重新连接远程天线。','Press E at the console to reconnect to the dish.'))
+  if(!g.menu)mouse.resume()
 }
 function showIntro(){
   radio.stop()
@@ -157,9 +199,10 @@ function endIntro(){
   scene.render(.01,time,g);hud()
   $('loading').hidden=true;initial=false
   world.focus({preventScroll:true})
+  mouse.resume()
 }
 function nearItem(limit){
-  if(g.indoor||g.cycling)return
+  if(g.train.aboard||g.indoor||g.cycling)return
   let next
   for(const item of treasures){
     if(g.found.includes(item.id)||yard(item.x,item.z)!==yard(p.x,p.z))continue
@@ -169,6 +212,28 @@ function nearItem(limit){
   return next
 }
 function getAction(){
+  const q=g.train
+  if(q.aboard){
+    if(nearExit(p,q))return {label:g.power[q.zone]?t('经接驳舱下车','Exit via transfer lock'):t('备用电池 · 接驳舱下车','Battery · Emergency exit'),do(){
+      if(!disembark(q,p))return
+      ctrl.stop();sound('pressure');save()
+    }}
+    if(!g.restarted[q.zone])return null
+    const offset=p.x-trainX(q)
+    if(Math.abs(offset)>6)return offset>0?{label:t('查看队员名册','Crew register'),device:'crew'}:
+      {label:t('读取黑匣子','Black box'),device:'recorder'}
+    return null
+  }
+  if(!g.drive&&!g.path&&!g.indoor&&!g.cycling&&platformNear(p,q.zone)){
+    return {label:!g.power[q.zone]?t('车站 · 无电源','Depot · No power'):g.restarted[q.zone]?t('列车调度','Rail dispatch'):t('列车检修台','Train diagnostics'),device:'dispatch'}
+  }
+  const plant=plants[q.zone]
+  if(!g.drive&&!g.path&&!g.indoor&&!g.cycling&&range(p,plant)<2.8){
+    return {label:plant.name+(g.power[q.zone]?t(' · 已并网',' · Online'):t(' · 手动启动',' · Manual start')),do(){
+      if(!g.power[q.zone])ui.open('puzzle',plant.id)
+      else toast(t('本区已供电','Local grid online'))
+    }}
+  }
   const item=!g.drive&&!g.path&&nearItem(2.8)
   if(!item)return ctrl.getAction()
   return {label:t('拾取遗失物','Recover object'),do(){
@@ -180,11 +245,16 @@ function getAction(){
 function interact(){
   const a=getAction()
   if(!a){
-    if(g.indoor?.type==='ice'&&p.z-g.indoor.z>-5)toast(t('橙色箭头通往内舱，青色箭头通往出口。','Amber arrows lead inside. Cyan arrows lead out.'))
+    if(g.train.aboard)return
+    if(g.indoor?.type==='ice'&&openLock(g.indoor)&&p.x-g.indoor.x>4&&p.z-g.indoor.z>-5)toast(t('橙色箭头通往内舱，青色箭头通往出口。','Amber arrows lead inside. Cyan arrows lead out.'))
     else if(!g.cycling)toast(t('靠近月球车、气闸或终端后，点击左键或按 E 交互。','Click or press E near an airlock, console or rover.'),2.4)
     return
   }
   if(a.device){
+    if(a.device==='dispatch'&&!g.power[g.train.zone]||a.device==='lights'&&!g.indoor.powered){
+      toast(t('电源离线 · ','Power offline · ')+plants[g.train.zone].name)
+      return
+    }
     if(a.device==='journal'&&!g.read.includes(g.indoor.id)){
       g.read=[...g.read,g.indoor.id];save();sound(radio.enabled?'click':'radio')
     }else sound('enter')
@@ -195,7 +265,7 @@ function interact(){
     if(i===1&&i===g.stage&&!g.aimReady){
       document.exitPointerLock?.();ctrl.release();antenna.enter(false)
     }else if(i===g.stage){ui.open('puzzle');sound('enter')}
-    else{sound('error');toast(t('终端未就绪，请先','First, complete this objective — ')+stations[g.stage].mission+t('。','.'))}
+    else{sound('error');toast(t('终端未就绪，请先','First, complete this objective — ')+(railObjective(g)||stations[g.stage].mission)+t('。','.'))}
   }else a.do()
 }
 function useTank(){
@@ -209,6 +279,18 @@ function action(a){
   audio.unlock()
   if(a==='respawn'&&g.menu==='failed'){ui.close();rescue(true);return}
   if(a!=='sound')sound('click')
+  if(a==='fixTrain'&&g.menu==='dispatch'&&g.power[g.train.zone]&&!g.restarted[g.train.zone]){
+    ui.open('puzzle',g.train.zone?'eastRail':'train');return
+  }
+  if(a==='depart'&&g.menu==='dispatch'){
+    if(depart(g,p,r)){
+      ctrl.stop();ui.close();toast('',0);sound('platform');g.active=true
+      const cue=g.train.zone?'inbound':'outbound'
+      if(!g.heard.includes(cue)){g.heard.push(cue);radio.play('',{id:cue,gap:1.5})}
+      save()
+    }
+    return
+  }
   if(a==='save'){
     const ok=save()
     ui.close()
@@ -232,21 +314,29 @@ function action(a){
   }
   if(a.startsWith('walk-')){ui.close();g.active=true;ctrl.guide(a.slice(5));return}
   if(a==='bottle'||a==='refill'){
-    if(!g.indoor||g.indoor.type==='ice')return
+    if(!g.indoor?.pressurized||g.indoor.type==='ice')return
     if(a==='bottle'){
       g.taken=[...g.taken,g.indoor.id];g.tank=true;save()
     }
     g.oxygen=100;ui.close();sound('pressure')
     toast(a==='refill'?t('主氧罐已补满','Oxygen refilled'):t('已携带备用瓶，按 B 使用。','Spare bottle acquired. Press B to use.'),3);return
   }
+  if(a==='pressurize'){
+    const s=g.indoor
+    if(g.menu!=='lights'||!s?.powered||s.pressurized||g.filling!=null||!canUse(s,p,'lights'))return
+    ctrl.stop()
+    g.filling=0
+    syncStations(g,stations);save();sound('airlock');ui.open('lights')
+    return
+  }
   if(a==='maintenance'||a.startsWith('lamp')){
     const s=g.indoor
     if(g.menu!=='lights'||!s)return
     const atPanel=canUse(s,p,'lights')
     if(a==='maintenance'){
-      if(!atPanel||s.maintenance)return
+      if(!atPanel||!canService(s))return
       g.maintenance.push(s.id)
-      sound('door')
+      sound('hatch')
     }else{
       if(!s.repaired||!atPanel&&!canUse(s,p,'terminal'))return
       const mode=a==='lampCustom'?$('lampColor').value:Number(a.slice(4))
@@ -289,6 +379,8 @@ function action(a){
   }
 }
 document.addEventListener('click',e=>{
+  const display=e.target.closest('button[data-fullscreen]')
+  if(display){toggleFullscreen();display.blur();return}
   const caption=e.target.closest('#panel button[data-caption]')
   if(caption&&g.menu==='pause'){
     radio.setCaptions(caption.dataset.caption)
@@ -302,9 +394,15 @@ const aliases={KeyJ:'collection',KeyR:'call',KeyB:'useTank',KeyT:'practice',KeyM
 const movementKeys=['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','Space']
 addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey)return
-  const code=e.code
+  const code=e.code==='KeyP'?'Escape':e.code
+  if(code==='Escape')e.preventDefault()
+  if(code==='KeyF'&&!e.shiftKey&&!e.isComposing&&e.target.tagName!=='INPUT'){
+    e.preventDefault()
+    if(!e.repeat)toggleFullscreen()
+    return
+  }
   if(g.menu==='home'||g.menu==='collection'){
-    if(!e.repeat)lobby.keydown(e)
+    if(!e.repeat)lobby.keydown(e,code)
     return
   }
   if(g.menu==='intro'){
@@ -320,7 +418,7 @@ addEventListener('keydown',e=>{
     return
   }
   if(g.menu==='aim'){
-    e.preventDefault();antenna.keydown(e);return
+    e.preventDefault();antenna.keydown(e,code);return
   }
   if(g.menu){
     if(e.repeat)return
@@ -328,16 +426,15 @@ addEventListener('keydown',e=>{
     if(code==='KeyT'&&g.menu==='pause'){action('practice');return}
     if(g.menu==='puzzle'&&code==='KeyH')action('answer')
     else if(g.menu==='puzzle'&&code==='Enter'&&e.target.tagName!=='BUTTON')action('submit')
-    else if(g.menu==='puzzle'&&g.stage===4){
+    else if(g.menu==='puzzle'&&stations[g.stage]?.type==='control'){
       if(/^[0-9]$/.test(e.key))action('num'+e.key)
       if(code==='Backspace')action('erase')
-    }else if(aliases[code]===g.menu)ui.close()
+    }else if(aliases[code]===g.menu||code==='KeyM'&&g.menu==='region')ui.close()
     return
   }
   if(code==='Tab'){
     e.preventDefault()
-    world.classList.add('released')
-    document.exitPointerLock?.()
+    if(!e.repeat)mouse.toggle()
     return
   }
   if(code==='KeyC'&&!e.repeat){$('hud').hidden=!$('hud').hidden;return}
@@ -348,12 +445,12 @@ addEventListener('keydown',e=>{
   if(movementKeys.includes(code)){
     e.preventDefault();g.active=true
     if(e.repeat&&!ctrl.keys.has(code))return
+    if(!e.repeat&&e.isTrusted)mouse.capture()
     if(!e.repeat&&code==='Space')ctrl.jump()
     ctrl.keys.add(code)
   }
 })
 addEventListener('keyup',e=>ctrl.keys.delete(e.code))
-// Ordinary mouse motion works immediately. Locking only removes screen edges.
 // Touch users can still look with a swipe and operate equipment with a tap.
 let pointer,px,py,swiped=false
 function look(dx,dy,sensitivity){
@@ -362,22 +459,6 @@ function look(dx,dy,sensitivity){
   p.pitch=clamp(p.pitch-dy*sensitivity,-1.19,1.22)
   g.lookTime=1.7
 }
-document.addEventListener('pointerlockchange',()=>{
-  if(document.pointerLockElement===world&&(g.menu||world.classList.contains('released')))document.exitPointerLock()
-})
-// Listen across the whole scene, including the HUD. Keep the last unlocked
-// position while a menu is open in case the first motion reports zero delta.
-let mouseX,mouseY
-document.addEventListener('mousemove',e=>{
-  if(e.sourceCapabilities?.firesTouchEvents)return
-  let dx=e.movementX,dy=e.movementY
-  if(document.pointerLockElement!==world){
-    if(!dx&&!dy&&mouseX!=null){dx=e.clientX-mouseX;dy=e.clientY-mouseY}
-    mouseX=e.clientX;mouseY=e.clientY
-  }
-  look(dx,dy,.0036)
-})
-document.addEventListener('mouseleave',()=>{mouseX=mouseY=undefined})
 world.addEventListener('pointerdown',e=>{
   if(g.menu||e.pointerType==='mouse'||g.drag)return
   audio.unlock();g.drag=true;swiped=false;pointer=e.pointerId;px=e.clientX;py=e.clientY
@@ -406,11 +487,8 @@ world.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault()},{passi
 world.addEventListener('contextmenu',e=>e.preventDefault())
 world.addEventListener('click',e=>{
   if(g.menu||e.button!==0||e.pointerType&&e.pointerType!=='mouse'||e.sourceCapabilities?.firesTouchEvents)return
-  world.classList.remove('released')
   useScene()
-  if(!g.menu&&e.isTrusted&&!document.pointerLockElement){
-    try{world.requestPointerLock?.()?.catch(()=>{})}catch{}
-  }
+  if(!g.menu&&e.isTrusted)mouse.resume()
 })
 const stick=$('stick')
 function joystick(e){
@@ -423,7 +501,12 @@ function joystick(e){
 stick.onpointerdown=e=>{audio.unlock();stick.setPointerCapture(e.pointerId);g.active=true;joystick(e)}
 stick.onpointermove=e=>{if(stick.hasPointerCapture(e.pointerId))joystick(e)}
 stick.onlostpointercapture=ctrl.release
-addEventListener('blur',()=>{ctrl.release();g.drag=false})
+// Switching tabs or windows can drop pointer lock before visibility changes.
+// Resume via the pause screen so the browser has a fresh user gesture.
+function pauseIfPlaying(){
+  if(g.slot!==null&&!g.menu)ui.open('pause')
+}
+addEventListener('blur',()=>{ctrl.release();g.drag=false;pauseIfPlaying()})
 addEventListener('pagehide',e=>{
   save()
   radio.stop()
@@ -432,14 +515,16 @@ addEventListener('pagehide',e=>{
 document.addEventListener('visibilitychange',()=>{
   radio.sync(g.menu,document.hidden)
   if(document.hidden)save()
-  if(document.hidden&&g.active&&!g.menu)ui.open('pause')
-  if(document.hidden){audio.update(.1,{paused:true});audio.setAntenna(0,-1)}
+  if(document.hidden)pauseIfPlaying()
+  if(document.hidden){audio.stopDoor();audio.update(.1,{paused:true});audio.setAntenna(0,-1)}
 })
 
 // Keep field dialogue brief and local. It never names a route or a solution.
 function fieldVoice(){
   if(!g.active||g.cycling||radio.busy||g.oxygen<35||g.stage>=stations.length)return
   const here=g.indoor
+  if(g.train.aboard)return
+  if(here&&!here.pressurized)return
   const cue=here?(here===stations[g.stage]?here.type:null):g.drive?'rover':g.stage===0&&g.elapsed>1?'call':null
   if(!cue||g.heard.includes(cue))return
   g.heard.push(cue)
@@ -449,6 +534,7 @@ function fieldVoice(){
 function update(dt){
   time+=dt
   if(g.active&&g.stage<stations.length)g.elapsed+=dt
+  if(advanceTrain(g.train,dt,p,r,sound,g.restarted)){sound('enter');sound('pressure');save()}
   ctrl.move(dt)
   const result=stepSuit(g,dt)
   if(!g.health){fail('oxygen');return}
@@ -488,7 +574,7 @@ function markers(goal,dir){
     marker(target,gx,gy,'-100%')
   }
   const dist=range(p,r)
-  vehicle.hidden=!!goal?.car||g.drive||!!g.indoor||!!g.cycling||dist<3.95||dist>35
+  vehicle.hidden=g.train.aboard||!!goal?.car||g.drive||!!g.indoor||!!g.cycling||dist<3.95||dist>35
   if(!vehicle.hidden){
     const pos=scene.project(r.x,heightAt(r.x,r.z)+.1,r.z)
     let y=Math.min(innerHeight*.74,pos.y+clamp(840/dist,20,innerHeight*.14))
@@ -501,18 +587,18 @@ function markers(goal,dir){
   }
 }
 function hud(){
-  const s=stations[g.stage],inside=g.indoor
+  const s=stations[g.stage],inside=g.indoor,q=g.train
   const inPassage=inside?.type==='ice'&&inBreach(p.x,p.z)&&p.z-inside.z> -4.2
   let goal=travelGoal(g)
   if(inPassage)goal=null
   else if(inside&&s){
     const device=deckFor(inside)[roomGoal(inside,s)]
     goal={x:inside.x+device.x,z:inside.z+device.z,y:2.2,name:device.label}
-  }else if(goal)goal.y=goal.car?2.12:goal.gate?4.8:goal.passage?2.25:3.65
+  }else if(goal)goal.y=goal.plant?1.7:goal.car?2.12:goal.gate?4.8:goal.passage?2.25:3.65
   const dir=goal?heading(p,goal):null
   drawCompass($('compass'),p.yaw,dir)
   if(inside&&!g.cycling)deckMap($('radar'),inside,p,roomGoal(inside,s),g.read.includes(inside.id),inside.type==='ice'?g.cans===0:g.taken.includes(inside.id),true)
-  else drawRadar($('radar'),p,r,stations,g.stage)
+  else drawRadar($('radar'),p,q.aboard?null:r,stations,g.stage,q,g)
   $('reserve').hidden=!g.tank
   $('hud').classList.toggle('indoors',!!inside&&!g.cycling)
   if(time>=toastEnd)setText('toast','')
@@ -529,23 +615,29 @@ function hud(){
     if(ping.dataset.label!==label){ping.dataset.label=label;ping.innerHTML=label}
     marker(ping,x,onScreen?pt.y:innerHeight*.62,'-100%')
   }
-  $('actionRow').classList.toggle('inlock',!!g.cycling)
+  $('actionRow').classList.toggle('inlock',!!g.cycling||q.moving)
   $('actionRow').classList.toggle('driving',g.drive)
-  const stage='0'+Math.min(g.stage+1,5)+' <b>/ 05</b>'
+  const stage='0'+Math.min(g.stage+1,stations.length)+' <b>/ 0'+stations.length+'</b>'
   if($('stage').innerHTML!==stage)$('stage').innerHTML=stage
-  setText('objective',s?s.mission:t('地月通信已恢复','Link to Earth restored'))
+  setText('objective',railObjective(g)||(s?s.mission:t('地月通信已恢复','Link to Earth restored')))
   const gate=g.drive&&atGate(p.x,p.z)
-  const failed=inside?.type==='ice'
-  setText('subtask',g.cycling?lockMessage(g.cycling,p):gate?t('门区内请继续行驶','Drive clear of the gate'):
+  const vacuum=inside&&!inside.pressurized
+  const meters=Math.round(Math.abs(stops[1-q.zone]-trainX(q)))
+  setText('subtask',q.aboard?q.moving?meters+' m　·　'+Math.round(trainSpeed(q)*3.6)+' km/h':
+    t('中部接驳舱 · 下车','Exit at the center door'):g.cycling?lockMessage(g.cycling,p):gate?t('门区内请继续行驶','Drive clear of the gate'):
     lifting(inside)?t('屏蔽门上升中','Bulkhead rising'):!s?t('任务完成 · 自由探索','Free exploration'):
     inPassage?t('检修通道 · 失压','Passage · Vacuum'):
+    inside?.pumping?t('正在加压','Pressurizing')+' · '+Math.round(airLevel(g.filling)*101.3)+' kPa':
+    vacuum?!inside.powered?t('无电源 · 0 kPa','No power · 0 kPa'):t('0 kPa · 走廊终端恢复加压','0 kPa · Restore at corridor console'):
     inside===s&&!s.maintenance?t('走廊终端 · 进入维修模式','Corridor console · Maintenance'):
-    inside===s?failed?t('0 kPa · M 查找应急氧','0 kPa · M for bottles'):t('前往主控台 · M 舱内地图','Console · M for deck map'):
-    failed?t('沿东侧检修通道撤离','Exit via service passage'):
+    inside===s?t('前往主控台 · M 舱内地图','Console · M for deck map'):
+    goal?.plant?t('本区断电 · 手动并网','Grid off · Manual start'):
     inside?t('通过气闸离开','Exit via airlock · ')+inside.name:goal.car?t('前往月球车 · R 召回','Find rover · R to recall'):goal.gate?t('驾车穿过','Drive through ')+goal.name:
-    s.type==='ice'?g.drive?t('气闸锁死 · 驶往停车区','Lock sealed · Park rover'):t('东侧检修通道 · 绕过塌方','East passage · Detour'):
+    !g.drive&&range(p,goal)>130?t('长距离 · R 召回月球车','Long trip · R for rover'):
+    goal.rail?g.drive?t('驶至车站南侧停车区','Park south of the platform'):goal.name+t(' · 南侧接驳口',' · South entrance'):
+    s.type==='ice'&&!s.pressurized?g.drive?t('驶往停车区','Park rover'):t('东侧检修通道 · 绕过塌方','East passage · Detour'):
     g.drive&&range(p,goal)<15?t('下车步行至南侧气闸','Exit rover at south lock'):t('前往','Go to ')+s.name)
-  setText('suitLabel',!g.oxygen?t('缺氧','Hypoxia'):g.cycling?t('密封','Sealed'):failed?t('独立供氧','Suit only'):inside?t('舱内补氧','Refilling'):g.drive?t('车载供氧','Rover O₂'):g.oxygen<25?t('氧气不足','Low O₂'):t('正常','Nominal'))
+  setText('suitLabel',q.aboard?t('列车供氧','Cabin O₂'):!g.oxygen?t('缺氧','Hypoxia'):g.cycling?t('密封','Sealed'):vacuum?t('独立供氧','Suit only'):inside?t('舱内补氧','Refilling'):g.drive?t('车载供氧','Rover O₂'):g.oxygen<25?t('氧气不足','Low O₂'):t('正常','Nominal'))
   setText('o2Time',!onSupply(g)?'≈ '+Math.ceil(g.oxygen/oxygenRate(g))+' s':'')
   const low=g.health<=30
   $('health').firstChild.nodeValue=Math.ceil(g.health)
@@ -558,13 +650,21 @@ function hud(){
   $('oxygen').firstChild.nodeValue=Math.ceil(g.oxygen)
   setText('viewMode',g.first?t('第三人称','Third person'):t('第一人称','First person'))
   setText('moveMode',g.drive?t('驾驶','Drive'):t('移动','Move'))
+  setText('mouseMode',document.pointerLockElement===world?t('鼠标转向 · 左键交互','Mouse look · Click to use'):
+    world.classList.contains('released')?t('Tab 锁定鼠标','Tab to lock cursor'):
+    t('按移动键或点击锁定','Move or click to lock'))
   const a=getAction(),button=$('interact')
   if(button.dataset.label!==(a?.label||'')){
     button.dataset.label=a?.label||''
     button.innerHTML=a?key(t('左键 / E','Click / E'))+a.label:''
   }
   setText('speed',g.drive?(g.speed?Math.max(1,Math.round(Math.abs(g.speed)*3.6)):0)+' km/h':'')
-  $('cycle').style.display=g.cycling?'block':'none'
+  $('cycle').style.display=g.cycling||q.aboard&&q.moving?'block':'none'
+  if(q.aboard&&q.moving){
+    setText('cycleName',railPhase(q,g.restarted))
+    setText('cycleVal',Math.ceil(transitTime-q.seconds)+' s')
+    document.querySelector('#cycle i').style.width=q.seconds*100/transitTime+'%'
+  }
   if(g.cycling){
     const {pressure}=g.cycling
     setText('cycleName',lockMessage(g.cycling,p))
@@ -573,10 +673,38 @@ function hud(){
   }
 }
 let last=performance.now(),initial=true,paused=false
-function frame(t){
+const inMotion=f=>f>0&&f<1
+function syncDoorSound(){
+  const q=g.train
+  if(q.moving||q.unlock!=null){
+    const dock=door(q)
+    if(inMotion(dock))return audio.setDoor('platform',dock)
+    for(let i=0;i<2;i++){
+      const progress=gateProgress(q,i,g.restarted)
+      if(inMotion(progress))return audio.setDoor('railGate',progress)
+    }
+  }
+  if(g.filling!=null&&g.filling<sealTime)return audio.setDoor('airlock',1-g.filling/sealTime)
+  const shield=g.indoor?.shield?.userData
+  if(inMotion(shield?.lift))return audio.setDoor('lift',shield.lift)
+  if(inMotion(shield?.progress))return audio.setDoor('hatch',shield.progress)
+  const lock=g.cycling||g.sealing
+  if(lock){
+    const progress=Math.max(lock.inner,lock.outer)
+    if(inMotion(progress))return audio.setDoor('airlock',progress)
+  }
+  for(const yard of depots)if(inMotion(yard.gate))return audio.setDoor('yardGate',yard.gate)
+  audio.stopDoor(true)
+}
+function frame(timestamp){
   radio.sync(g.menu,document.hidden)
-  const dt=clamp((t-last)/1000,.0001,.29)
-  last=t
+  const dt=clamp((timestamp-last)/1000,.0001,.29)
+  last=timestamp
+  const dockActive=g.train.unlock!=null&&(!g.menu||g.menu==='dispatch')
+  const liftActive=(g.menu==='end'||g.menu==='message'||g.menu==='story')&&lifting(g.indoor)
+  const airActive=g.filling!=null&&(!g.menu||g.menu==='lights')
+  const doorsActive=!document.hidden&&(!g.menu||dockActive||liftActive||airActive)
+  if(!doorsActive)audio.stopDoor()
   if(g.menu==='home'){
     if(!document.hidden){time+=dt;scene.titleFrame(time);audio.update(dt,{paused:false,oxygen:100});lobby.update()}
     paused=false;requestAnimationFrame(frame);return
@@ -595,6 +723,27 @@ function frame(t){
     }
     paused=false;requestAnimationFrame(frame);return
   }
+  if(airActive&&!document.hidden){
+    const ready=fillCabin(g,dt,sound)
+    if(ready){updateStations();sound('gateReady');save()}
+    if(g.menu==='lights'){
+      scene.render(dt,time,g)
+      if(ready)ui.open('lights')
+      else{
+        const percent=Math.round(100*g.filling/(sealTime+fillTime))
+        $('fillBar').value=percent
+        setText('fillStatus',g.filling<sealTime?t('气闸密封中','Sealing doors'):t('舱压','Pressure')+'　'+(101.3*airLevel(g.filling)).toFixed(1)+' kPa')
+      }
+    }
+  }
+  if(dockActive&&!document.hidden){
+    const ready=advanceDock(g.train,dt)
+    if(g.menu==='dispatch'){
+      scene.render(dt,time,g)
+      if(ready)ui.open('dispatch')
+    }
+    if(ready){sound('enter');save()}
+  }
   if(!g.menu&&!document.hidden){
     let left=dt
     while(left>0&&!g.menu){const h=Math.min(.025,left);update(h);left-=h}
@@ -603,13 +752,21 @@ function frame(t){
     paused=false
   }
   // The final repair opens the shield even with the ending log on screen.
-  if(!document.hidden&&lifting(g.indoor)&&(g.menu==='end'||g.menu==='message'))scene.render(dt,time,g)
-  if(!paused)audio.update(dt,{moving:!!g.speed,driving:g.drive,speed:g.speed,indoors:!!g.indoor,oxygen:g.oxygen,paused:!!g.menu})
+  if(!document.hidden&&liftActive)scene.render(dt,time,g)
+  if(doorsActive)syncDoorSound()
+  if(!paused)audio.update(dt,{moving:!!g.speed,driving:g.drive,railSpeed:trainSpeed(g.train),speed:g.speed,indoors:!!g.indoor||g.train.aboard,oxygen:g.oxygen,paused:!!g.menu})
   if(g.menu)paused=true
   requestAnimationFrame(frame)
 }
 try{
   scene=startScene(world)
+  // Resizing clears the WebGL buffer. Paused screens need a fresh backdrop
+  // without advancing the simulation, the airlock or the train.
+  addEventListener('resize',()=>{
+    if(!g.menu||['home','aim','intro'].includes(g.menu))return
+    if(g.slot===null)scene.titleFrame(time,true)
+    else scene.render(0,time,g)
+  })
   film=openingFilm(scene,audio,endIntro,radio)
   home()
   requestAnimationFrame(frame)

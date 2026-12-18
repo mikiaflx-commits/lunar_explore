@@ -1,4 +1,6 @@
+import {restartTask,restartInfo,restartInput,restartBody} from './restart.js'
 import {t} from './locale.js'
+import {eastConsole,eastTask,eastInput,eastBody} from './eastPuzzles.js'
 import {remoteInput,remotePuzzle,remoteClue,remoteAnswer} from './events.js'
 
 // The two supply rails have independent breakers but share one coolant loop.
@@ -28,6 +30,8 @@ const signalCode=rescueCode(destination)
 const isRemote=type=>type==='ice'||type==='clock'
 
 export function task(type,state={}){
+  if(restartTask(type))return restartInfo(type)
+  if(eastConsole(type))return eastTask(type)
   if(type==='power')return {
     tag:t('能源站　 /　 配电母线','POWER   /   DISTRIBUTION'),
     title:t('重启供电母线','Restart the power bus'),
@@ -52,8 +56,8 @@ export function task(type,state={}){
     }
   }
   return {
-    tag:t('通信中心　 /　 救援上行链路','CONTROL   /   RESCUE UPLINK'),
-    title:t('定位失踪的队员','Locate the missing crew'),
+    tag:t('通信中心　 /　 上行链路','CONTROL   /   UPLINK'),
+    title:t('核验地址','Verify address'),
     confirm:t('发送坐标','Send location'),
     hint:t('用实测功率减去待机功率，查找新增的 12 kW。核对管路。授时站测到的是往返时间，表格列出的是单程。最后补一位校验数。','Subtract standby from measured power to find the 12 kW increase. Check the piping. The lab measured a round trip, but the table lists one-way delays. Append the check digit.'),
     answer:t('B-6 新增 19 − 7 = 12 kW，低温管路单程 120 ms，往返 240 ms。区号 2、房号 6、深度 18，四位相加为 17。加上末位 7，输入 26187 并发送。','Only B-6 adds 19 − 7 = 12 kW with cryo cooling and a 120 ms one-way delay. Sector 2, room 6, depth 18. The digits sum to 17. Append 7 and send 26187.')
@@ -77,6 +81,8 @@ export function puzzleInput(type,state,action){
     for(const key of Object.keys(state))delete state[key]
     return {success:false,feedback:''}
   }
+  if(restartTask(type))return restartInput(type,state,action)
+  if(eastConsole(type))return eastInput(type,state,action)
   let matched=false,feedback=''
   if(type==='power'){
     const lines=state.lines??=feeders.map(()=>0)
@@ -147,8 +153,8 @@ function carrier(state){
 function report(state){
   const data=sectors.map(([room,idle,actual,cold,delay,depth])=>
     '<tr><th scope="row">'+room+'</th><td>'+idle+' → '+actual+'</td><td>'+t(cold?'低温':'常温',cold?'Cryo':'Ambient')+'</td><td>'+delay+' ms</td><td>'+depth+' m</td></tr>').join('')
-  return '<p>'+t('记录显示六台设备同时启动。找出唯一符合现场记录的房间。输入四位坐标，末尾加上<b>四位相加之和的个位数</b>作为校验。','Six devices came online together. Find the room matching all records. Enter its four-digit location, then append <b>the last digit of their sum</b> as a check.')+'</p>'+
-    '<div class="puzzle evidence"><div class="clueStrip"><span>'+t('新增 6 × 2 kW','Added 6 × 2 kW')+'</span><span>'+t('低温舱管路','Cryo line')+'</span><span>'+t('往返 240 ms','Round trip 240 ms')+'</span></div>'+
+  return '<p>'+t('找出唯一符合现场记录的房间。输入四位坐标，末尾加上<b>四位相加之和的个位数</b>作为校验。','Find the room matching all records. Enter its four-digit location, then append <b>the last digit of their sum</b> as a check.')+'</p>'+
+    '<div class="puzzle evidence"><div class="clueStrip"><span>'+t('新增 6 × 2 kW','Added 6 × 2 kW')+'</span><span>'+t('低温管路','Cryo line')+'</span><span>'+t('往返 240 ms','Round trip 240 ms')+'</span></div>'+
     '<table><thead><tr>'+t('房间 待机→实测(kW) 管路 单程 深度','Room Idle→Now(kW) Line One-way Depth').split(' ').map(k=>'<th>'+k+'</th>').join('')+'</tr></thead><tbody>'+data+'</tbody></table>'+
     '<div class="remoteBar"><span>'+t('区号 A=1、B=2… ＋ 房号 ＋ 两位深度 ＋ 校验','Sector (A=1, B=2…) + room + depth (2 digits) + check')+'</span>'+resetLabel()+'</div>'+
     '<div class="readout code">'+(state.digits||'').padEnd(5,'_').split('').join(' ')+'</div><div class="numbers">'+
@@ -159,7 +165,7 @@ function report(state){
 export function puzzleBody(type,state,feedback,hint){
   if(isRemote(type))return remotePuzzle(type,state,feedback,hint)
   const brief=task(type,state)
-  return ({power:bus,relay:carrier,control:report})[type](state)+
+  return (restartTask(type)?restartBody(type,state):eastConsole(type)?eastBody(type,state):({power:bus,relay:carrier,control:report})[type](state))+
     '<div id="feedback" aria-live="polite">'+feedback+'</div>'+
     (hint===1?'<div class="note"><strong>'+t('解谜提示','Hint')+'</strong>'+brief.hint+'</div>':
       hint===2?'<div class="note warn"><strong>'+t('终端答案','Solution')+'</strong>'+brief.answer+'</div>':'')

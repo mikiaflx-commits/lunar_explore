@@ -19,6 +19,12 @@ const channel={
   relay:['Relay log','中继站录音'],
   ice:['Ice Well log','冰井站录音'],
   clock:['Time Lab log','授时站录音'],
+  outbound:['Train recorder','列车黑匣子'],
+  inbound:['Rail B','行车记录 B'],
+  seismic:['Geophone log','地震检波器录音'],
+  pump:['Pump House log','循环泵站录音'],
+  refuge:['Deep Control log','深层控制站录音'],
+  receipt:['Return channel','回传信道'],
   control:['Recovered audio','恢复录音'],
   intro1:['Suit log','宇航服录音'],
   intro2:['Last transmission','最后通信'],
@@ -183,7 +189,7 @@ export function createRadio(audio){
   function sync(menu,hidden){
     if(!tape)return
     const pause=menu==='pause'||menu==='restart'||
-      (tape.scene===''&&['map','region','help','collection'].includes(menu))
+      (tape.scene===''&&['map','region','help','collection','crew','recorder','caseFile'].includes(menu))
     if(!pause&&tape.scene!==menu){stop();return}
     const hold=!!hidden||pause
     if(hold!==tape.hold){

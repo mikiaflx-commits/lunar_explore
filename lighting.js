@@ -51,15 +51,16 @@ function finishMap(){
 
 // Use local coordinates baked into the merged buffers. Different surfaces
 // share a program and keep their original atlas UVs and vertex paint.
-export function surfaceFinish(material){
+export function surfaceFinish(material,illumination={value:1}){
   material.onBeforeCompile=shader=>{
     shader.uniforms.uEnamel={value:finishMap()}
+    shader.uniforms.uIllumination=illumination
     shader.vertexShader='varying vec4 vCabin;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vec3 faceAxes=abs(normal);
       vCabin=vec4(position,1.0-max(max(faceAxes.x,faceAxes.y),faceAxes.z));
     `)
-    shader.fragmentShader='uniform sampler2D uEnamel;\nvarying vec4 vCabin;\n'+shader.fragmentShader
+    shader.fragmentShader='uniform sampler2D uEnamel;\nuniform float uIllumination;\nvarying vec4 vCabin;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`
         #include <color_fragment>
         vec2 deckUV=vCabin.xy + vCabin.z*vec2(.6941,-.866);
@@ -88,8 +89,8 @@ export function surfaceFinish(material){
         vec3 reflection=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
         float overhead=pow(max(0.0,reflection.y),4.);
         float lens=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-        totalEmissiveRadiance+=diffuseColor.rgb*vec3(.047,.061,.08);
-        totalEmissiveRadiance+=vec3(.065,.09,.112)*(overhead*.5+bevel*.42+lens*.1)*(1.-roughnessFactor);
+        totalEmissiveRadiance+=uIllumination*diffuseColor.rgb*vec3(.047,.061,.08);
+        totalEmissiveRadiance+=uIllumination*vec3(.065,.09,.112)*(overhead*.5+bevel*.42+lens*.1)*(1.-roughnessFactor);
       `)
   }
   return material
@@ -185,27 +186,35 @@ export function makePanel(type){
     for(let k=0;k<3;k++)box(.144,.006,.009,i*.339,-.472-k*.016,.116,paint)
     for(const side of [-1,1])box(.015,.214,.079,i*.339+side*.148,-.463,.086,paint,.007)
   }
-  const coating=surfaceFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.41}))
+  const illumination={value:1}
+  const coating=surfaceFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.41}),illumination)
   g.add(new T.Mesh(mergeGeometries(pieces),coating),new T.Mesh(mergeGeometries(diodes),lamp))
   let prev
-  g.userData.setMode=(mode,open=true,repaired=true)=>{
-    const key=[mode,open,repaired,isEN()].join('/')
+  g.userData.setMode=(mode,open=true,repaired=true,powered=true,pressurized=true,pumping=false)=>{
+    const key=[mode,open,repaired,powered,pressurized,pumping,isEN()].join('/')
     if(prev===key)return
     prev=key
-    const ink=repaired?lightColor(mode):open?'#68efc6':'#ffb65f'
+    illumination.value=powered?1:0
+    screen.material.color.setHex(powered?0xffffff:0)
+    const ink=!powered?'#000000':repaired?lightColor(mode):!pressurized?'#ff4935':open?'#68efc6':'#ffb65f'
     lamp.color.set(ink)
+    if(!powered)return
     const gradient=c.createLinearGradient(0,0,640,420)
     gradient.addColorStop(0,'#112c3a');gradient.addColorStop(1,'#040f19')
     c.fillStyle=gradient;c.fillRect(0,0,640,420)
     c.fillStyle=repaired?'#7cd5ee':ink
     c.font='bold 28px monospace'
-    c.fillText(repaired?'CABIN   /   LIGHTING':'ACCESS   /   '+(open?'HATCH OPEN':'SEALED'),32,52)
+    const header=repaired?'CABIN   /   LIGHTING':pumping?'ECLSS   /   STARTING':
+      !pressurized?'ECLSS   /   VACUUM':'ACCESS   /   '+(open?'HATCH OPEN':'SEALED')
+    c.fillText(header,32,52)
     for(let i=0;i<5;i++)c.fillRect(514+i*20,49-i*5,12,7+i*5)
     c.fillRect(32,77,575,3)
     c.fillStyle='#edfbff';c.font='bold 82px sans-serif'
     c.fillText(repaired?t('照明控制','LIGHTING'):t('走廊终端','CORRIDOR'),32,186,572)
     c.fillStyle='#c2e5ee';c.font='bold 40px sans-serif'
-    const state=open?t('维修模式 · 侧门已开','Maintenance · Hatch open'):t('进入维修模式','Enter maintenance mode')
+    const state=pumping?t('正在密封与加压','Sealing and pressurizing'):
+      !pressurized?t('恢复加压与供氧','Restore cabin pressure'):
+      open?t('维修模式 · 侧门已开','Maintenance · Hatch open'):t('进入维修模式','Enter maintenance mode')
     c.fillText(repaired?(presets[mode]||String(mode).toUpperCase()):state,36,270,568)
     if(repaired){
       for(let i=0;i<16;i++){c.fillStyle=i<([11,16,6][mode]??16)?ink:'#153448';c.fillRect(36+i*36,323,27,44)}
@@ -213,7 +222,9 @@ export function makePanel(type){
       c.fillStyle=ink
       c.fillRect(34,313,572,67)
       c.fillStyle='#0d242e';c.font='bold 30px sans-serif'
-      c.fillText(open?t('通行许可','ACCESS GRANTED'):t('屏蔽门锁闭','BULKHEAD SEALED'),52,358,443)
+      const access=pumping?t('侧门锁闭','HATCH LOCKED'):!pressurized?t('真空 · 侧门锁闭','VACUUM · HATCH LOCKED'):
+        open?t('通行许可','ACCESS GRANTED'):t('屏蔽门锁闭','BULKHEAD SEALED')
+      c.fillText(access,52,358,443)
       for(let j=0;j<4;j++)c.fillRect(514+j*21,329,10,36)
     }
     map.needsUpdate=true
@@ -229,7 +240,10 @@ export function cabinLighting(scene){
     relay:[0xcae8ff,0xaae9ff,0x8cc6ec,0xdbe7ff,0xffca93,0xaadffb],
     control:[0xc0caff,0xd2e6ff,0xffcfa7,0x9fdfff,0xb8e5fe,0x86cdfb],
     ice:[0xff593f,0x98fbe4,0x94d2ff,0xc6e0ff,0xb4daff,0xffbe9e],
-    clock:[0xffd399,0xffddba,0x9cd2fd,0xc2d8ec,0xffca7f]
+    clock:[0xffd399,0xffddba,0x9cd2fd,0xc2d8ec,0xffca7f],
+    seismic:[0xf6d8b9,0xcebaff,0xb8ceff,0xffcc99,0xffca82,0xe3dbff],
+    pump:[0xcbfbf2,0x8cfbe9,0xa2d2ef,0x95f9d2,0xffcc99,0xbefff4],
+    refuge:[0xf1ddc6,0xffc3ac,0xd3eaff,0xffbbad,0x8efce4,0xfdd6af]
   }
   const points=[...lamps,lamps[0]].map((v,i)=>{
     const light=new T.PointLight(0xc4e6ff,0,i<2?8.3:12,i<2?1.62:1.67)
@@ -238,7 +252,7 @@ export function cabinLighting(scene){
   return function illuminate(station,mode=0,list=lamps){
     for(let i=0;i<points.length;i++){
       const o=points[i]
-      o.visible=!!station&&!!list[i]
+      o.visible=!!station&&station.powered!==false&&!!list[i]
       if(!o.visible)continue
       const [x,y,z]=list[i]
       o.position.set(station.x+x,y,station.z+z)

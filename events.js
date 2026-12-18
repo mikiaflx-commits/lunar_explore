@@ -140,7 +140,7 @@ export function remotePuzzle(type,values={},feedback='',hint=0){
   const ice=type==='ice'
   const story=ice?
     t('绕开制氧机，把应急电源接到加热带。点击接头顺转 90°。<b>A 带 B 顺转，B 带 C 逆转，C 带 D 顺转</b>。每次只联动一个接头。','Bypass the failed O₂ branch to power the heater. Click to turn 90° clockwise. <b>A turns B clockwise, B turns C counterclockwise, C turns D clockwise.</b> Only the direct neighbor moves with it.'):
-    t('六声敲击来自现场，还是缓存里的旧录音？先把三只表都调到顶部零位。<b>每次点击走一格</b>，A 带 B 前进两格，B 带 C 后退一格，C 带 A 后退一格。','Are the six knocks live or a recording? Align all three hands at zero. <b>Each click moves a dial one tick.</b> A also advances B by two. B moves C back one. C moves A back one.')
+    t('把三只表都调到顶部零位。<b>每次点击走一格</b>，A 带 B 前进两格，B 带 C 后退一格，C 带 A 后退一格。','Align all three hands at zero. <b>Each click moves a dial one tick.</b> A also advances B by two. B moves C back one. C moves A back one.')
   return '<p>'+story+'</p><div class="remotePlate">'+(ice?iceBoard(values):clockBoard(values))+'</div>'+
     '<div id="feedback" aria-live="polite">'+feedback+'</div>'+
     (hint===1?'<div class="note"><strong>'+t('解谜提示','Hint')+'</strong>'+remoteClue(type)+'</div>':

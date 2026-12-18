@@ -1,4 +1,5 @@
 import {t,isEN} from './locale.js'
+import {openLock} from './systems.js'
 import {plans} from './floorplans.js'
 import {route,clipSegment,breach,breachRooms,drawBreach} from './sites.js'
 import {panelAt} from './corridor.js'
@@ -20,24 +21,32 @@ const power={rooms:[[-2.17,2.17,-12.5,-.76],[-7.76,7.76,-19.9,-10.78]]}
 const epsilon=.0001
 // Fixed glass has the same collision as the steel. The only crossing
 // during maintenance is the side hatch. Lifting restores the full deck.
-function partition(type){
+function partition(type,breached=true){
   const base=plans[type]||power
   const {x,z,half}=bulkheads[type],front=[],rear=[],pass=[]
   const north=z-shieldMargin,south=z+shieldMargin
-  const rooms=type==='ice'?[...base.rooms,...breachRooms]:base.rooms
+  const rooms=breached&&type==='ice'?[...base.rooms,...breachRooms]:base.rooms
   for(const [l,r,a,b] of rooms){
     if(b>south)front.push([l,r,Math.max(south,a),b])
     if(a<north)rear.push([l,r,a,Math.min(north,b)])
     const lo=Math.max(l,x-half+suitMargin),hi=Math.min(r,x+half-suitMargin)
     if(lo<hi&&a<south&&b>north)pass.push([lo,hi,Math.max(a,north-.26),Math.min(b,south+.26)])
   }
-  return {locked:{...base,rooms:[...front,...rear]},side:{...base,rooms:[...front,...rear,...pass]},raised:{...base,rooms},front}
+  const locked=[...front,...rear]
+  // A depressurized entrance is a continuous walkable passage. The short
+  // overlap at either end prevents tunnelling through a side jamb.
+  return {vented:{...base,rooms:[...locked,[-.94,.94,-1.17,4.66]]},
+    locked:{...base,rooms:locked},side:{...base,rooms:[...locked,...pass]},raised:{...base,rooms},
+    front}
 }
+const sealedIce=partition('ice',false)
 const sections=Object.fromEntries(Object.keys(bulkheads).map(key=>[key,partition(key)]))
 // A guide can plan a route as soon as the drive starts. The suit and
 // camera wait for actual clearance before crossing a moving door.
 export function planFor(s,live=false){
-  const parts=sections[s.type]||sections.power
+  const layout=sections[s.type]||sections.power
+  if(openLock(s))return layout.vented
+  const parts=s.type==='ice'&&(s.pressurized||s.pumping)?sealedIce:layout
   const motor=live?s.shield?.userData:null
   if(s.repaired&&(!motor||motor.lift>=1))return parts.raised
   if(s.maintenance===false||motor?.progress<1)return parts.locked
@@ -45,10 +54,11 @@ export function planFor(s,live=false){
 }
 export const lifting=s=>!!s?.repaired&&s.shield?.userData.lift<1
 export function deckFor(s){
-  if(s.deck&&s.deckEN===isEN()&&s.deckRepaired===s.repaired)return s.deck
+  if(s.deck&&s.deckEN===isEN()&&s.deckRepaired===s.repaired&&s.deckPressure===s.pressurized)return s.deck
   s.deckEN=isEN()
   s.deckRepaired=s.repaired
-  const d={...deck,out:s.type==='ice'?{
+  s.deckPressure=s.pressurized
+  const d={...deck,out:s.type==='ice'&&!s.pressurized?{
     label:t('检修通道','Service passage'),x:breach.x,z:-4,at:[breach.x,breach.inside,Math.PI],reach:2.72
   }:{...deck.out}}
   for(const [key,pos] of Object.entries(plans[s.type]?.devices||{})){
@@ -80,13 +90,14 @@ export function canUse(s,p,id){
     const facing=d.at[2]
     if((z-d.z)*Math.cos(facing)-(x-d.x)*Math.sin(facing)<.1)return false
   }
-  if(id==='out'&&s.type==='ice'&&z>breachRooms.at(-1)[3])return false
+  if(id==='out'&&s.type==='ice'&&!s.pressurized&&z>breachRooms.at(-1)[3])return false
   return true
 }
 export function safeDeckPosition(s,p){
   const x=p.x-s.x,z=p.z-s.z
   if(insideDeck(x,z,false,s)&&!(s.maintenance===false&&isBeyond(s,p)))return {x:p.x,z:p.z}
-  const rooms=s.maintenance===false?sections[s.type].front:planFor(s).rooms
+  const layout=s.type==='ice'&&(s.pressurized||s.pumping)?sealedIce:sections[s.type]
+  const rooms=s.maintenance===false?layout.front:planFor(s).rooms
   let best,dist=Infinity
   for(const [l,r,a,b] of rooms){
     const u=Math.max(l+.02,Math.min(r-.02,x)),v=Math.max(a+.02,Math.min(b-.02,z)),d=Math.hypot(u-x,v-z)
@@ -156,7 +167,7 @@ export function deckMap(canvas,s,p,goal,read,taken,small=false){
     c.fillStyle=pass?'#15334a':'#89bbd4'
     c.fillRect(a*scale-pad,d*scale-pad,(b-a)*scale+pad*2,(e-d)*scale+pad*2)
   }
-  if(s.type==='ice')drawBreach(c,scale,small)
+  if(s.type==='ice'&&!s.pressurized)drawBreach(c,scale,small)
   if(locked&&goal&&!canReach(s,p,goal))goal='lights'
   drawShield(c,gate,scale,locked,raised,small)
   c.textAlign='center';c.textBaseline='middle'

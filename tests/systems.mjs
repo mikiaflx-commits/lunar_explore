@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import {exitDamage,hypoxiaRate,oxygenRate,stepSuit,syncStations,roomGoal} from '../systems.js'
 import {saveBank} from '../saves.js'
+import {newGrid,fillCabin,canService,sealTime,fillTime,openLock,onSupply} from '../systems.js'
+import {zoneAt} from '../zones.js'
 import {stations} from '../sites.js'
+import {safeDeckPosition,insideDeck,deckRoute} from '../deck.js'
 
 const suit=()=>({speed:0,active:true,oxygen:100,health:100})
 let g=suit()
@@ -33,9 +36,10 @@ assert.equal(g.oxygen,65)
 assert.equal(g.health,100)
 assert.equal(g.tank,false)
 
-const rooms=stations.map(({id})=>({id}))
+const rooms=stations.map(({id,x,z})=>({id,x,z}))
+const pressurized={power:[true,true],air:rooms.map(s=>s.id)}
 const [a,b]=rooms
-g={stage:0,maintenance:[],lamps:{}}
+g={...pressurized,stage:0,maintenance:[],lamps:{}}
 syncStations(g,rooms)
 assert.ok(rooms.every(s=>s.lightMode===2&&!s.maintenance))
 assert.equal(roomGoal(a,a),'lights')
@@ -51,7 +55,7 @@ g.lamps[a.id]='#5abcc8'
 syncStations(g,rooms)
 assert.equal(a.lightMode,'#5abcc8')
 assert.equal(b.lightMode,2)
-syncStations({stage:0,maintenance:[],lamps:{}},rooms)
+syncStations({...pressurized,stage:0,maintenance:[],lamps:{}},rooms)
 assert.ok(rooms.every(s=>!s.maintenance&&s.lightMode===2))
 
 const storage=new Map()
@@ -70,3 +74,53 @@ saveBank().load(legacy,{},{})
 assert.equal(legacy.health,100)
 assert.deepEqual(legacy.maintenance,[a.id])
 console.log('Suit supply, hypoxia, dismount damage, lighting states, saves and legacy cabin passed.')
+
+for(const [i,original] of stations.entries()){
+  const copy=stations.map(({id,x,z,type})=>({id,x,z,type}))
+  const s=copy[i],zone=zoneAt(s.x,s.z)
+  const state={...newGrid(),...suit(),maintenance:[],stage:0,lamps:{},indoor:s}
+  syncStations(state,copy)
+  assert.ok(copy.every(b=>!b.powered&&!b.maintenance&&openLock(b)))
+  assert.ok(!canService(s)&&!onSupply(state))
+  state.power[zone]=true
+  syncStations(state,copy)
+  assert.ok(copy.every(b=>b.powered===(zoneAt(b.x,b.z)===zone)&&openLock(b)))
+  assert.ok(!canService(s)&&!onSupply(state))
+  let position=1,pressure=0
+  s.obj={userData:{setDoors(a,b){assert.equal(a,b);position=a},setPressure(v){pressure=v}}}
+  state.filling=0
+  syncStations(state,copy)
+  assert.ok(!openLock(s))
+  for(const t of [.1,sealTime-.1,fillTime-.01]){
+    assert.equal(fillCabin(state,t,()=>{}),false)
+    if(position>0)assert.equal(pressure,0)
+    stepSuit(state,t)
+    assert.ok(!canService(s)&&!onSupply(state))
+  }
+  assert.ok(state.oxygen<95)
+  assert.ok(fillCabin(state,.03,()=>{}))
+  syncStations(state,copy)
+  assert.equal(position,0)
+  assert.equal(pressure,1)
+  assert.ok(canService(s)&&onSupply(state))
+  assert.deepEqual(state.air,[original.id])
+  assert.ok(copy.filter(b=>b!==s).every(openLock))
+  state.maintenance.push(s.id);syncStations(state,copy)
+  assert.equal(s.lightMode,1)
+  assert.ok(s.maintenance&&!s.repaired)
+}
+console.log('Independent grids and eight vacuum, seal, oxygen and maintenance interlocks passed.')
+
+// A legacy slot may be in the dogleg that is now isolated by a pressure door.
+const ice=stations[2],oldGallery={slot:2},pos={}
+storage.set('lunar-echo.4.slot3',JSON.stringify({
+  stage:2,version:4,railLength:1120,maintenance:[],room:ice.id,
+  position:{x:ice.x+9.8,z:ice.z-2,yaw:0,body:0,pitch:0},car:{x:ice.x,z:ice.z+13,yaw:0},oxygen:72
+}))
+saveBank().load(oldGallery,pos,{})
+syncStations(oldGallery,stations)
+const moved=safeDeckPosition(ice,pos)
+assert.ok(ice.pressurized&&onSupply(oldGallery)&&!ice.maintenance)
+assert.ok(insideDeck(moved.x-ice.x,moved.z-ice.z,false,ice))
+assert.ok(deckRoute(moved,ice,'lights').points.length)
+console.log('Legacy service passage resumes on the accessible side of the pressure seal.')

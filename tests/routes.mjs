@@ -1,26 +1,30 @@
 import {build} from 'esbuild'
 import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
+import {doorTime,doorTravel,warningColor} from '../doorMotion.js'
 
 // Bundle as in the application so drive.js shares the real player, rover
 // and site objects. The only non-JavaScript dependency is the sky texture.
 const result=await build({
   stdin:{resolveDir:fileURLToPath(new URL('../',import.meta.url)),contents:`
     export * from './sites.js'
-    export {makeStation} from './station.js'
+    export {makeStation,makePerimeter} from './station.js'
     export {Raycaster,Vector3} from 'three'
     export {saveBank} from './saves.js'
-    export {lockControl} from './airlock.js'
+    export {lockControl,lockSpace} from './airlock.js'
+    export {eastX,zoneAt,stops,trackZ} from './zones.js'
+    export {platform,platformNear,railParking,railStart,returnStage} from './rail.js'
     export * from './drive.js'
     export * from './deck.js'
     export {player,rover,range} from './world.js'`},
   format:'esm',bundle:true,platform:'node',loader:{'.jpg':'empty'},write:false
 })
 const {
-  stations,depots,breach,inBreach,radius,iceSite,lockControl,saveBank,walkable,driveable,yard,gatePoint,route,
-  breachRooms,breachPath,breachRoute,restoreBreach,makeStation,Raycaster,Vector3,
+  stations,depots,breach,inBreach,radius,iceSite,lockControl,lockSpace,saveBank,walkable,driveable,yard,gatePoint,route,
+  breachRooms,breachPath,breachRoute,restoreBreach,makeStation,makePerimeter,Raycaster,Vector3,
   player:p,rover:r,range,nearRover,free,atGate,tickGates,callRover,travelGoal,getRoute,
-  insideDeck,planFor,deckFor,deckRoute
+  insideDeck,planFor,deckFor,deckRoute,eastX,zoneAt,stops,trackZ,
+  platform,platformNear,railParking,railStart,returnStage
 }=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
 
 // Loading a save taken inside the former ice lock must never resurrect
@@ -58,10 +62,86 @@ let seed=51317
 const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
 const between=(a,b)=>a+(b-a)*rand()
 const idle=()=>{}
+assert.ok(doorTime.airlock>=1.5&&doorTime.yardGate>=3)
+assert.ok(doorTravel(.25)<.25&&doorTravel(.75)>.75,'A door should ease at both ends')
+for(const enter of [true,false]){
+  let outer,inner
+  const s={...stations[0],powered:true,pressurized:true,obj:{userData:{setDoors(a,b){
+    assert.ok(a===0||b===0,'Interlock prevents simultaneous openings')
+    outer=a;inner=b
+  },setPressure(f){
+    if(f>0&&f<1)assert.ok(outer===0&&inner===0,'Pressure changes only when sealed')
+  }}}}
+  const g={indoor:enter?null:s},pos={x:s.x,z:s.z+(enter?5.7:-1.7),yaw:enter?0:Math.PI}
+  const lock=lockControl(g,pos,idle,idle)
+  const side=enter?'outer':'inner',opposite=enter?'inner':'outer'
+  const threshold=()=>lockSpace(g.cycling,pos.x,s.z+(enter?4:0))
+  lock.start(s,enter)
+  lock.step(doorTime.airlock-.02)
+  assert.equal(g.cycling.phase,'opening')
+  assert.ok(!threshold())
+  lock.step(.02)
+  assert.ok(threshold())
+  pos.z=s.z+2
+  lock.action().do()
+  lock.step(doorTime.airlock/2)
+  assert.equal(g.cycling[side],.5)
+  assert.ok(!threshold())
+  assert.ok(lockSpace(g.cycling,pos.x+.5,pos.z),'Free movement inside the chamber')
+  lock.step(doorTime.airlock/2)
+  assert.equal(g.cycling.phase,'adjust')
+  lock.step(1.2)
+  assert.equal(g.cycling.pressure,.5)
+  lock.step(1.2)
+  lock.step(doorTime.airlock)
+  assert.equal(g.cycling.phase,'pass')
+  pos.z=s.z+(enter?-1.2:5.25)
+  lock.step(.025)
+  assert.equal(g.cycling,null)
+  assert.equal(g.indoor,enter?s:null)
+  lock.step(doorTime.airlock/2)
+  assert.equal(g.sealing[opposite],.5,'The last leaf closes behind the player')
+  lock.start(s,!enter)
+  assert.equal(g.cycling[opposite],.5,'An immediate return reverses without a jump')
+  lock.step(doorTime.airlock/2)
+  assert.equal(g.cycling.phase,'ready')
+  pos.z=s.z+2;lock.step(.025)
+  pos.z=s.z+(enter?-1.2:5.25);lock.step(.025)
+  lock.step(doorTime.airlock)
+  assert.equal(g.sealing,null)
+  assert.equal(outer+inner,0)
+}
+console.log('Both airlock directions, interlocks, slow closure and partial reopening passed.')
+
+// Inspect the materials actually used by the scene, including the locked
+// opposite leaf while the selected motor is flashing.
+const lamp=(model,name)=>model.children.find(m=>m.material?.name===name)?.material.color.getHex()
+const bright=.74,dim=.37
+assert.ok(warningColor(bright/doorTime.airlock,doorTime.airlock)>warningColor(dim/doorTime.airlock,doorTime.airlock))
+const lockMesh=makeStation('power')
+for(const outer of [true,false]){
+  const moving=outer?'Airlock outer signal':'Airlock inner signal'
+  const idleLamp=outer?'Airlock inner signal':'Airlock outer signal'
+  lockMesh.userData.setLampColor('#42aaff')
+  for(const t of [bright,dim,bright]){
+    const q=t/doorTime.airlock
+    lockMesh.userData.setDoors(outer?q:0,outer?0:q)
+    lockMesh.userData.setLampColor(t===bright?'#e16232':'#42aaff')
+    assert.equal(lamp(lockMesh,moving),warningColor(q,doorTime.airlock))
+    assert.equal(lamp(lockMesh,idleLamp),t===bright?0xe16232:0x42aaff)
+  }
+  lockMesh.userData.setDoors(+outer,+!outer)
+  assert.equal(lamp(lockMesh,moving),0x65ffe0)
+  lockMesh.userData.setDoors(0,0)
+  assert.equal(lamp(lockMesh,moving),0xe16232)
+}
 const stages=stations.map(s=>s.type)
-assert.deepEqual(stages,['power','relay','ice','clock','control'])
+assert.deepEqual(stages,['power','relay','ice','clock','seismic','pump','refuge','control'])
+assert.deepEqual(stations.map(s=>zoneAt(s.x,s.z)),[0,0,0,0,1,1,1,0])
+assert.equal(railStart,stages.indexOf('seismic'))
+assert.equal(returnStage,stages.indexOf('control'))
 assert.deepEqual(depots.map(s=>s.type),['ice','clock'])
-assert.equal(new Set(stations.map(s=>JSON.stringify(planFor(s).rooms))).size,5)
+assert.equal(new Set(stations.map(s=>JSON.stringify(planFor(s).rooms))).size,stations.length)
 const failures=[]
 const check=(valid,label,context)=>{
   if(!valid)failures.push(label+' '+JSON.stringify(context))
@@ -88,7 +168,7 @@ for(const site of stations){
   assert.deepEqual(Object.keys(deck).sort(),['journal','lights','out','tank','terminal'])
   const inside=(x,z)=>insideDeck(x-site.x,z-site.z,false,site)
   for(const [id,target] of Object.entries(deck)){
-    for(let j=0;j<12;j++){
+    for(let j=0;j<Math.max(12,rooms.length*2);j++){
       const [a,b,c,d]=rooms[j%rooms.length]
       const pos={x:site.x+between(a,b),z:site.z+between(c,d)}
       assert.ok(inside(pos.x,pos.z))
@@ -104,11 +184,21 @@ for(const site of stations){
     }
   }
 }
-console.log(indoors+' interior routes sampled across five decks and all five interactions.')
+console.log(indoors+' interior routes sampled across '+stations.length+' decks and all five interactions.')
 
 // A person cannot trigger or walk through the vehicle gate even if it is
 // fully open. A rover must approach the gate, wait, and cross at the opening.
 for(const site of depots){
+  const portal=makePerimeter(site.type)
+  for(const t of [bright,dim]){
+    const fraction=t/doorTime.yardGate
+    portal.userData.setOpen(fraction)
+    assert.equal(lamp(portal,'Vehicle gate signal'),warningColor(fraction,doorTime.yardGate))
+  }
+  portal.userData.setOpen(1)
+  assert.equal(lamp(portal,'Vehicle gate signal'),0x64ffd5)
+  portal.userData.setOpen(0)
+  assert.equal(lamp(portal,'Vehicle gate signal'),0xff6328)
   const exterior=gatePoint(site),interior=gatePoint(site,true)
   const mid={x:site.x,z:site.z+31}
   const across=()=>route(exterior,interior,[],driveable)
@@ -118,10 +208,16 @@ for(const site of depots){
   tickGates({drive:false},2,idle)
   assert.equal(site.gate,0)
   assert.equal(across().length,0)
-  tickGates({drive:true},.4,idle)
-  assert.ok(site.gate>0&&site.gate<.94)
+  const cues=[]
+  const record=name=>cues.push(name)
+  tickGates({drive:true},doorTime.yardGate/2,record)
+  assert.equal(site.gate,.5)
   assert.equal(across().length,0)
-  tickGates({drive:true},1,idle)
+  tickGates({drive:true},doorTime.yardGate/2-.01,record)
+  assert.equal(across().length,0)
+  assert.deepEqual(cues,['yardGate'])
+  tickGates({drive:true},.01,record)
+  assert.deepEqual(cues,['yardGate','gateReady'])
   assert.equal(site.gate,1)
   assert.equal(route(exterior,interior,[],walkable).length,0)
   assert.ok(!walkable(mid.x,mid.z))
@@ -134,33 +230,37 @@ for(const site of depots){
     assert.ok(!walkable(site.x+x,site.z+z))
   }
   p.z+=42
-  tickGates({drive:true},2,idle)
+  tickGates({drive:true},doorTime.yardGate/2,idle)
+  assert.equal(site.gate,.5)
+  tickGates({drive:true},doorTime.yardGate/2,idle)
   assert.equal(site.gate,0)
 }
 console.log('Both remote gates verified for closed, moving, open and vehicle-only passage.')
 
-function sample(site,driving){
+function sample(site,driving,zone){
   for(let i=0;i<10000;i++){
-    const x=site?site.x+between(-31,31):between(-radius,radius)
+    const x=site?site.x+between(-31,31):between(-radius,radius)+(zone?eastX:0)
     const z=site?site.z+between(-41,29):between(-radius,radius)
-    if(yard(x,z)!==site||atGate(x,z))continue
+    if(zoneAt(x,z)!==zone||yard(x,z)!==site||atGate(x,z))continue
     if(driving?driveable(x,z):walkable(x,z))return {x,z,yaw:between(-Math.PI,Math.PI)}
   }
   throw Error('No valid starting point')
 }
-let walks=0,drives=0
-function testPath(stage,drive){
-  const g={stage,drive}
-  const site=yard(p.x,p.z),target=stations[stage]
-  const goal=travelGoal(g),path=getRoute(g)
-  const context={stage,drive,p:{...p},r:{...r},site:site?.type}
+let walks=0,drives=0,platformWalks=0,platformDrives=0
+function testPath(stage,drive,destination){
+  const target=destination??stations[stage]
+  const zone=zoneAt(p.x,p.z),g={stage,drive,train:{zone,aboard:false}}
+  const site=yard(p.x,p.z)
+  const goal=travelGoal(g,destination),path=getRoute(g,destination)
+  const context={stage,drive,zone,target:target.type||target.name,p:{...p},r:{...r},site:site?.type}
   if(!check(path?.points?.length,'No route',context))return
   const {points,yaw,gate}=path
   if(drive)drives++;else walks++
-  const staysClear=(x,z)=>yard(x,z)===site&&(drive?driveable(x,z)&&!atGate(x,z):free(x,z))
+  const staysClear=(x,z)=>zoneAt(x,z)===zone&&yard(x,z)===site&&(drive?driveable(x,z)&&!atGate(x,z):free(x,z))
   follows(p,points,staysClear,'Outdoor path intersects obstacle '+JSON.stringify(context))
   const stop=points.at(-1)
-  const crossing=site!==target&&(site||target.remote)
+  const change=zoneAt(target.x,target.z)!==zone
+  const crossing=site!==target&&(site||!change&&target.remote)
   if(crossing&&drive){
     const depot=site||target
     assert.equal(goal.gate,depot)
@@ -171,6 +271,19 @@ function testPath(stage,drive){
     assert.equal(goal.car,true)
     assert.ok(range(stop,r)<3.5&&!nearRover(stop.x,stop.z))
     assert.ok(Math.abs(Math.sin(yaw)-(r.x-stop.x)/range(stop,r))<1e-6)
+  }else if(change||target.rail){
+    assert.deepEqual(goal,platform(zone))
+    assert.equal(gate,false)
+    assert.equal(yaw,0)
+    assert.ok(Math.abs(stop.x-stops[zone])<=1.401)
+    if(drive){
+      platformDrives++
+      assert.equal(stop.z,trackZ+17)
+      assert.ok(!platformNear(stop,zone),'Vehicle must park outside the boarding area')
+    }else{
+      platformWalks++
+      assert.ok(platformNear(stop,zone),'Walking guidance must reach the platform')
+    }
   }else{
     assert.equal(goal.station,target)
     if(target.type==='ice'&&!drive){
@@ -188,7 +301,7 @@ function testPath(stage,drive){
 // Follow the actual mission order from the spawn point. The change from
 // ice to clock requires exiting one enclosure and then entering the other.
 Object.assign(p,{x:0,z:8.6,yaw:0})
-const crossings=[]
+const crossings=[],transfers=[],garages=[]
 for(const [stage,station] of stations.entries()){
   if(travelGoal({stage,drive:false}).car){
     const board=testPath(stage,false)
@@ -201,7 +314,7 @@ for(const [stage,station] of stations.entries()){
       Object.assign(r,stop)
       if(!goal.gate)break
       const destination=gatePoint(goal.gate,!goal.leaving)
-      tickGates({drive:true},1,idle)
+      tickGates({drive:true},doorTime.yardGate,idle)
       assert.equal(goal.gate.gate,1)
       follows(p,[destination],driveable,'Blocked manual crossing')
       Object.assign(p,destination)
@@ -212,7 +325,28 @@ for(const [stage,station] of stations.entries()){
     assert.equal(yard(r.x,r.z),station.remote?station:undefined)
     p.x+=2.35
     assert.ok(free(p.x,p.z))
-    tickGates({drive:false},2,idle)
+    tickGates({drive:false},doorTime.yardGate,idle)
+  }
+  // The train test covers departure and travel. Here we verify both
+  // approaches to the platform and the first route after disembarking.
+  if(travelGoal({stage,drive:false}).rail){
+    const zone=zoneAt(p.x,p.z),next=1-zone
+    assert.equal(zoneAt(station.x,station.z),next)
+    const start={...p}
+    assert.equal(zoneAt(r.x,r.z),zone)
+    Object.assign(p,r)
+    const parking=testPath(stage,true)
+    assert.ok(parking&&driveable(parking.x,parking.z))
+    Object.assign(p,start)
+    const entry=testPath(stage,false)
+    assert.ok(entry&&platformNear(entry,zone))
+    garages[zone]={...r}
+    transfers.push([stage,zone,next])
+    Object.assign(r,garages[next]||railParking(next))
+    const {x,z}=platform(next)
+    Object.assign(p,{x,z,yaw:Math.PI})
+    assert.ok(free(x,z)&&driveable(r.x,r.z))
+    assert.equal(travelGoal({stage,drive:false}).station,station)
   }
   const stop=testPath(stage,false)
   Object.assign(p,stop)
@@ -260,6 +394,9 @@ for(const [stage,station] of stations.entries()){
     // Test the visible wreckage as well as the collision data. The old
     // corridor is physically blocked at the boots, visor and PLSS heights.
     const mesh=makeStation('ice')
+    mesh.userData.setDoors(.5,.5)
+    assert.equal(lamp(mesh,'Airlock outer signal'),warningColor(.5,doorTime.airlock))
+    assert.equal(lamp(mesh,'Airlock inner signal'),warningColor(.5,doorTime.airlock))
     mesh.updateMatrixWorld(true)
     function occluded([x,z],[u,v],height,offset){
       const dir=new Vector3(u-x,0,v-z)
@@ -278,6 +415,7 @@ for(const [stage,station] of stations.entries()){
   }else assert.ok(Math.abs(p.x-station.x)<2.93&&p.z-station.z>=4.1&&p.z-station.z<7.1)
 }
 assert.deepEqual(crossings,['ice in','ice out','clock in','clock out'])
+assert.deepEqual(transfers,[[railStart,0,1],[returnStage,1,0]])
 
 // Put a parked rover directly on each straight walking line. The planner
 // must add a turn rather than simply aiming through the chassis.
@@ -291,26 +429,31 @@ for(const [stage,station] of stations.entries()){
 
 // Sample all stage / current yard / travel mode combinations. Summoning a
 // rover from the other side of a wall must find a safe space in this yard.
-for(const site of [undefined,...depots]){
+for(const [zone,site] of [[0,undefined],[1,undefined],...depots.map(d=>[0,d])]){
   for(let stage=0;stage<stations.length;stage++){
     for(let n=0;n<10;n++){
-      Object.assign(p,sample(site,false))
+      Object.assign(p,sample(site,false,zone))
       if(n===0){
         assert.ok(callRover({drive:false},idle,idle),'Rover summon failed in '+site?.type)
         assert.equal(yard(r.x,r.z),site)
+        assert.equal(zoneAt(r.x,r.z),zone)
         assert.ok(driveable(r.x,r.z)&&!atGate(r.x,r.z))
       }else{
-        do{Object.assign(r,sample(site,true))}while(range(p,r)<4)
+        do{Object.assign(r,sample(site,true,zone))}while(range(p,r)<4)
       }
       assert.ok(free(p.x,p.z))
       testPath(stage,false)
+      if(n<3)testPath(stage,false,platform(zone))
       Object.assign(p,r)
       testPath(stage,true)
+      if(n<3)testPath(stage,true,platform(zone))
     }
   }
 }
 assert.equal(getRoute({stage:stations.length,drive:false}),undefined)
 console.log(walks+' walking routes and '+drives+' driving routes sampled across all mission stages.')
+assert.ok(platformWalks>0&&platformDrives>0)
+console.log(platformWalks+' walking approaches and '+platformDrives+' parking approaches across both platforms.')
 if(failures.length){
   for(const line of failures.slice(0,10))console.error(line)
   assert.fail(failures.length+' route checks failed')

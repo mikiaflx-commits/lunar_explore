@@ -1,10 +1,30 @@
 import * as T from 'three';
 import {panelAt} from './corridor.js';
+import {eastInterior,eastDecal,eastTypes} from './eastDecks.js';
 
 const PI=Math.PI, L=PI/2, R=-L;
 // Traversable rectangles are already inset for an EVA suit. Machine positions
 // mark their interaction faces, with +Z facing the room before Y rotation.
 export const plans={
+  seismic:{
+    rooms:[[-2.84,2.84,-7.64,-.76],[-9.18,9.18,-17.4,-7.02],[-5.08,5.08,-21.86,-16.8]],
+    devices:{tank:[9.84,-12.18,R],journal:[-9.84,-12.18,L],terminal:[0,-22.51,0],lights:panelAt('seismic')},
+    lamps:[[0,3.51,-3.39],[0,3.78,-8.58],[-7.96,3.74,-12.2],[7.96,3.74,-12.2],[0,3.55,-16.8],[0,3.44,-20.4]]
+  },
+  pump:{
+    // Two parallel pump skids divide the hall into three service aisles.
+    rooms:[[-4.05,4.05,-7.32,-.76],[-12.79,12.79,-9.82,-6.46],
+      [-12.79,-8.81,-17.21,-9.25],[-3.02,3.02,-18.62,-9.25],[8.81,12.79,-17.21,-9.25],
+      [-12.79,12.79,-18.62,-16.54]],
+    devices:{tank:[-13.48,-13.2,L],journal:[13.48,-13.2,R],terminal:[0,-19.25,0],lights:panelAt('pump')},
+    lamps:[[0,3.38,-2.98],[0,3.81,-7.78],[-10.91,3.82,-12.6],[10.91,3.82,-12.6],[0,3.47,-12.1],[0,3.66,-17.2]]
+  },
+  refuge:{
+    rooms:[[-3.32,3.32,-9.36,-.76],[-8.58,3.38,-15.56,-8.53],
+      [-4.44,3.38,-18.14,-14.79],[-4.44,8.56,-24.93,-17.51]],
+    devices:{tank:[9.2,-22,R],journal:[-9.24,-12.15,L],terminal:[0,-25.62,0],lights:panelAt('refuge')},
+    lamps:[[0,3.54,-4.21],[.85,3.8,-10.2],[-7.01,3.74,-12.13],[0,3.6,-16.9],[7.35,3.71,-22],[0,3.61,-23.53]]
+  },
   relay:{
     rooms:[[-1.98,1.98,-7,-.76],[-10.14,10.14,-9.65,-5.4],
       [-10.14,-4.35,-22.6,-5.4],[4.35,10.14,-22.6,-5.4],[-10.14,10.14,-22.6,-18.35]],
@@ -38,6 +58,12 @@ const black=0x0b121c, gun=0x283648, steel=0x697b8c, pearl=0xb2c1ce, white=0xe9f8
 // Each band runs from its near bulkhead to its far bulkhead. Only changes
 // in width need a return wall. The floor and ceiling follow the same outline.
 const shells={
+  seismic:{bands:[[-3.65,3.65,0,-6.04],[-11.94,11.94,-6.04,-18.8],[-6.2,6.2,-18.8,-24.65]],
+    light:0xffc65b,metal:0x55526b,paint:0xb2b0bf,trim:0xcf8731},
+  pump:{bands:[[-4.95,4.95,0,-5.49],[-15.6,15.6,-5.49,-21.4]],
+    light:0x61ffd8,metal:0x2a555e,paint:0xa7c4be,trim:0x129a94},
+  refuge:{bands:[[-4.22,4.22,0,-7.56],[-11.36,5.5,-7.56,-16.6],[-6.45,11.36,-16.6,-27.8]],
+    light:0xff9c84,metal:0x745365,paint:0xe0d8cd,trim:0xba4438},
   relay:{bands:[[-3.08,3.08,0,-4.5],[-12.9,12.9,-4.5,-25.4]],light:0x53e4ff,metal:0x435c78,paint:0x87a3c3,trim:0x71deef},
   control:{bands:[[-4.56,4.56,0,-4],[-9,9,-4,-8],[-16.5,16.5,-8,-20.4]],light:0xffad58,metal:0xa4b3bf,paint:0xe4ded4,trim:0xec8834},
   ice:{bands:[[-3.25,3.25,0,-4],[-3.25,11.45,-4,-11],[1.5,11.45,-11,-17],
@@ -56,6 +82,7 @@ function decals(c,type){
     c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.arc(x,y,r,0,tau);c.stroke();
   }
   c.fillStyle='#040e1a';c.fillRect(0,0,2048,512);
+  if(eastTypes.has(type))return eastDecal(type,{c,text,circle});
   if(type==='control'){
     const glow=c.createRadialGradient(728,1192,728,728,1192,1250);
     for(const [p,col] of [[0,'#102f50'],[.38,'#285885'],[.54,'#4690c4'],[.58,'#abebff'],[.59,'#1979aa'],[.66,'#062036'],[1,'#040711']])glow.addColorStop(p,col);
@@ -77,8 +104,8 @@ function decals(c,type){
     c.fillStyle=alert?'#270e14':type==='clock'?'#201719':'#05192a';c.fillRect(0,0,1536,512);
     c.fillStyle=ink;c.fillRect(28,35,21,442);c.fillRect(93,151,1364,4);
     text(alert?'CRYOGENIC  PLANT':type==='relay'?'SIGNAL  RELAY':'ATOMIC  CLOCK',91,113,52,ink);
-    text(alert?'氧气系统故障':type==='relay'?'中继塔核心':'原子钟实验室',86,329,128);
-    text(alert?'O₂     SUPPLY    /    FAULT':type==='relay'?'RF    /    ANTENNA    ARRAY':'Cs   133    /    9 192 631 770 Hz',94,447,48,ink);
+    text(alert?'制氧机故障':type==='relay'?'中继塔核心':'原子钟实验室',86,329,128);
+    text(alert?'O₂   GENERATOR   /   FAULT':type==='relay'?'RF    /    ANTENNA    ARRAY':'Cs   133    /    9 192 631 770 Hz',94,447,48,ink);
     for(let i=0;i<3;i++)circle(1287,307,70+i*37,ink,4);
     text(alert?'!':type==='relay'?'RF':'Cs',alert?1265:1232,339,84,ink);
   }
@@ -325,19 +352,13 @@ export function makeLayout(type){
     if(width>4)panel('vent',s*(width+2.65)*.5,2.16,-.208,width-2.88,2.455,rotation(0,PI));
   }
   box(0,4.19,-.153,4.113,1.78,.309,gun);
-  if(ice){
-    panel('vent',0,4.11,-.326,2.74,.713,rotation(0,PI));
-    for(const s of pairs){
-      lamp(1.52*s,4.1,-.338,.096,.683,.036,fire);
-      panel('halo',1.52*s,4.1,-.362,.584,1.19,rotation(0,PI),fire);
-    }
-  }else panel('exit',0,4.06,-.326,2.65,.655,rotation(0,PI),white,true);
+  panel('exit',0,4.06,-.326,2.65,.655,rotation(0,PI),white,true);
   function board(x,y,z,yaw,w,key='welcome',h=w/6){
     roll(x,z,yaw,()=>{
       box(0,y,0,w+.18,h+.19,.169,gun);
       box(0,y,.084,w+.079,h+.096,.049,black);
       panel(key,0,y,.119,w,h,undefined,0xffffff,true);
-      for(const s of pairs)lamp(s*(w/2+.061),y,.111,.028,h-.012,.028,key==='blocked'?fire:key==='escape'?0x7effcf:light);
+      for(const s of pairs)lamp(s*(w/2+.061),y,.111,.028,h-.012,.028,key==='escape'?0x7effcf:light);
     });
   }
   function gantry(x,z,yaw,span){
@@ -378,7 +399,9 @@ export function makeLayout(type){
     });
   }
   const halo=(x,z,w,h,color=light)=>panel('halo',x,.064,z,w,h,floor,color);
-  if(type==='relay'){
+  if(eastTypes.has(type)){
+    eastInterior(type,{box,lamp,panel,tube,bar,hose,shade,curved,roll,drum,ring,run,board,pipeBank,sign,halo,light,metal,paint,trim});
+  }else if(type==='relay'){
     const m=-14;
     shade(0,m,12.6,12.6,'halo');
     sign(0,-4.44,0,2.818);
@@ -451,19 +474,8 @@ export function makeLayout(type){
     for(let i=0;i<4;i++)board(-15.861,2.29,-9.7-i*2.694,L,2.43,i%2?'rack':'applique',1.461);
   }else if(ice){
     // Low-pressure cryogenic line: overhead manifold, frost and fault beacons.
-    // The normal entrance has jammed shut. A cross brace, interlock lights
-    // and red warning replace its exit markings from the inside.
-    roll(0,0,PI,()=>{
-      for(const s of pairs){
-        bar([s*1.438,.68,.429],[-s*1.438,2.579,.429],.151,.086,black);
-        bar([s*1.438,.68,.48],[-s*1.438,2.579,.48],.077,.023,fire,false,true);
-        box(s*1.512,1.717,.382,.133,2.939,.124,gun);
-        lamp(s*1.51,1.717,.451,.074,2.51,.053,fire);
-        panel('halo',s*1.489,1.722,.486,1.524,3.825,undefined,0xff2f19);
-      }
-      board(0,1.702,.489,0,2.486,'blocked',.497);
-    });
-    halo(0,-1.06,4.88,2.09,0xf54323);
+    // The primary lock is intact. The emergency oxygen bank supplies the room.
+    halo(0,-1.06,4.88,2.09,light);
     for(let i=0;i<4;i++){
       const v=-4.479-i*.842;
       for(const s of pairs)run(6.4,v+.183,6.4+.35*s,v-.102,0x98ffde,.078,.045);

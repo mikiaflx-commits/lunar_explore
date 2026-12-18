@@ -1,5 +1,7 @@
+import {railObjective} from './rail.js'
 import {t,isEN,setLanguage,gameVersion} from './locale.js'
 import {captionSettings} from './captionSettings.js'
+import {syncFullscreen} from './fullscreen.js'
 import {stations} from './sites.js'
 import {treasures} from './treasures.js'
 
@@ -10,7 +12,7 @@ const padlock='<svg viewBox="0 0 24 24"><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M5
 const clock=secs=>fmt(Math.floor(secs/3600))+':'+fmt(Math.floor(secs/60)%60)+':'+fmt(Math.floor(secs)%60)
 const itemButton=(item,i,found,index=-1)=>'<button data-item="'+i+'" class="exhibit '+(found?'acquired':'missing')+(i===index?' viewed':'')+'" aria-label="'+(found?item.name:t('未发现','Not found')+' '+fmt(i+1))+'">'+item.icon+'<small>'+fmt(i+1)+'</small>'+(found?'':padlock)+'</button>'
 
-export function createLobby(g,bank,audio,launch,radio){
+export function createLobby(g,bank,audio,launch,radio,resume){
   const root=document.getElementById('lobby'),gallery=document.getElementById('gallery')
   let confirming=false,viewing=0,fromMenu=true
   const chosen=()=>bank.records[bank.selected]
@@ -19,9 +21,9 @@ export function createLobby(g,bank,audio,launch,radio){
     const cur=chosen(),found=cur?.found||[]
     const slots=bank.records.map((record,i)=>{
       const selected=bank.selected===i
-      const name=record?.health===0?t('等待复活','Revive'):record?(stations[record.stage]?.mission||t('调查完成','Case closed')):t('空存档','Empty slot')
+      const name=record?.health===0?t('等待复活','Revive'):record?(railObjective(record)||stations[record.stage]?.mission||t('调查完成','Case closed')):t('空存档','Empty slot')
       const meta=record?(record.legacy?t('旧版存档','Imported'):clock(record.elapsed)):''
-      const tag=record?(record.stage===5?'✓':fmt(record.stage)+'/05'):'＋'
+      const tag=record?(record.stage===stations.length?'✓':fmt(record.stage)+'/'+fmt(stations.length)):'＋'
       return '<button class="slotSelect" data-slot="'+i+'" aria-pressed="'+selected+'">'+
         '<b>'+fmt(i+1)+'</b><strong>'+name+'</strong><small>'+meta+'</small><em>'+tag+'</em></button>'
     }).join('')
@@ -30,14 +32,16 @@ export function createLobby(g,bank,audio,launch,radio){
       '<div class="launchRow"><button id="launch" data-lobby="launch"><span>'+(cur?t('继续调查','Continue'):t('开始调查','New investigation'))+'</span>'+arrow+'</button>'+
       (cur?'<button data-lobby="confirm">'+t('重新开始','Start over')+'</button>':'')+'</div>'
     root.innerHTML='<header><div class="expedition">'+icon('orbit')+'<span>'+t('静海基地','TRANQUILITY BASE')+'<small>MARE TRANQUILLITATIS &nbsp;/&nbsp; 07</small></span></div>'+
-      '<div class="lobbyPreferences">'+captionSettings(radio.captions)+'<div class="switchLang"><button data-lang="zh" aria-pressed="'+!isEN()+'">中文</button><i></i><button data-lang="en" aria-pressed="'+isEN()+'">English</button></div></div></header>'+
-      '<div class="launchMain"><div class="launchTitle"><h1>'+t('月面回声','LUNAR ECHO')+'</h1><div class="caseLabel"><i></i>'+t('LUNAR ECHO','THE MISSING SIX')+'</div></div>'+
-      '<p class="tagline">'+t('六名队员失踪了。地板下，传来六声敲击。','Six crewmates missing. Six knocks beneath the floor.')+'</p>'+
+      '<div class="lobbyPreferences">'+captionSettings(radio.captions)+'<div class="switchLang"><button data-lang="zh" aria-pressed="'+!isEN()+'">中文</button><i></i><button data-lang="en" aria-pressed="'+isEN()+'">English</button></div>'+
+      '<button type="button" data-fullscreen aria-keyshortcuts="F"></button></div></header>'+
+      '<div class="launchMain"><div class="launchTitle"><h1>'+t('月面回声','LUNAR ECHO')+'</h1><div class="caseLabel"><i></i>'+t('LUNAR ECHO　/　回声谷','ECHO BASIN')+'</div></div>'+
+      '<p class="tagline">'+t('02:48　／　信道静默。','02:48　/　Channel silent.')+'</p>'+
       '<div class="bankLabel">'+t('选择存档','SELECT SAVE')+'<span>'+(bank.persistent?t('本机自动保存','Autosave on this device'):t('存储不可用 · 仅本次有效','Storage blocked · session only'))+'</span></div>'+
       '<div class="slots">'+slots+'</div>'+entry+'</div>'+
       '<div class="launchCollection"><button class="launchLink" data-lobby="gallery">'+icon('archive')+t('遗失物图鉴','Lost & found')+' <span>'+fmt(found.length)+' / '+fmt(treasures.length)+'</span>'+arrow+'</button>'+
       '<div class="itemStrip">'+treasures.map((item,i)=>itemButton(item,i,found.includes(item.id))).join('')+'</div></div>'+
       '<footer><span class="branch">EVA–07 <i></i> '+t('林遥','LIN YAO')+' · v'+gameVersion+'</span><button id="lobbyMusic" data-lobby="music">'+icon(g.muted||!g.music||audio.ctx?.state!=='running'?'audioOff':'audioOn')+'<span>'+audio.trackName()+'</span></button></footer>'
+    syncFullscreen()
   }
   function show(){
     g.menu='home';g.slot=null
@@ -73,10 +77,12 @@ export function createLobby(g,bank,audio,launch,radio){
     gallery.hidden=true
     if(fromMenu){draw();return}
     g.menu='';document.getElementById('world').focus({preventScroll:true})
+    resume()
   }
   function handle(e){
     const button=e.target.closest('button')
     if(!button){if(e.target===gallery)close();return}
+    if(button.hasAttribute('data-fullscreen'))return
     const {slot,lang,item,lobby}=button.dataset
     if(lobby==='music'){
       if(audio.ctx?.state==='running'&&g.music&&!g.muted)g.music=false
@@ -100,8 +106,8 @@ export function createLobby(g,bank,audio,launch,radio){
     confirming=lobby==='confirm'
     draw()
   }
-  function keydown(e){
-    if(e.key==='Escape'){
+  function keydown(e,code){
+    if(code==='Escape'){
       if(!gallery.hidden)close()
       else{confirming=false;draw()}
     }else if(!gallery.hidden){

@@ -119,8 +119,8 @@ export function createAntenna(game,scene,audio,done){
       animate(earthYaw,earthElevation,.3,'capture');audio.play('solved')
     }
   }
-  function keydown(e){
-    const k=alias[e.code]||e.code
+  function keydown(e,code){
+    const k=alias[code]||code
     if(e.repeat)return
     if(k==='KeyH')command('help')
     else if(k==='Escape')command($('aimHelp').hidden?'exit':'help')

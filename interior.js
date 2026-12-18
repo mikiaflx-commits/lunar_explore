@@ -6,11 +6,14 @@ const PI=Math.PI, both=[-1,1];
 const black=0x0c111a, seal=0x171e28, rail=0x343e4f, alloy=0x748292, pale=0xb8bdc0, white=0xe1e3db;
 const cyan=0xa2efff, amber=0xff874f, cold=0xe5f6ff;
 const info={
-  power:['DC','能源站','POWER STATION',0xff8d45],
+  power:['DC','能源站','POWER BUS',0xff8d45],
   relay:['RF','中继站','SIGNAL RELAY',0x52cce6],
   control:['TX','通信中心','MISSION CONTROL',0xebac45],
   ice:['ICE','冰井站','ICE WELL',0x82cbff],
-  clock:['Cs','授时站','TIME LAB',0xffbd57]
+  clock:['Cs','授时站','TIME LAB',0xffbd57],
+  seismic:['P/S','地震观测站','SEISMIC ARRAY',0xffbf5d],
+  pump:['O₂','循环泵站','PUMP HOUSE',0x69f7ce],
+  refuge:['I/O','深层控制站','DEEP CONTROL',0xff9d7e]
 };
 const cube=new T.BoxGeometry(), quad=new T.PlaneGeometry(), rod=new T.CylinderGeometry(1,1,1,9);
 const vec=(...v)=>new T.Vector3(...v);
@@ -22,7 +25,7 @@ const rects={
   shieldSkin:[1536,143,512,369],
   exit:[0,768,1024,256], halo:[1536,512,512,512], rack:[1024,768,512,256],
   panorama:[0,1024,1536,512], applique:[1536,1024,512,512],
-  blocked:[0,1536,1024,204],escape:[0,1740,1024,208],wash:[0,1948,512,100],sideDoor:[512,1948,512,100],
+  escape:[0,1740,1024,208],wash:[0,1948,512,100],sideDoor:[512,1948,512,100],
   hatch:[1024,1536,512,512],filter:[1536,1536,512,512]
 };
 export function atlas(type,extra) {
@@ -135,6 +138,16 @@ export function atlas(type,extra) {
         c.save();c.translate(121,128);c.rotate(j*PI/3);
         line(0,0,0,69,9,ink);line(0,41,18,55,7,ink);line(0,41,-18,55,7,ink);c.restore();
       }
+    }else if(type==='seismic'){
+      const pts=[[42,127],[72,127],[88,104],[101,150],[123,57],[138,183],[154,105],[166,127],[199,127]];
+      pts.slice(1).forEach(([x,y],i)=>line(...pts[i],x,y,10,ink));
+    }else if(type==='pump'){
+      c.beginPath();c.arc(121,128,65,0,2*PI);c.strokeStyle=ink;c.lineWidth=11;c.stroke();
+      for(let j=0;j<3;j++){
+        c.save();c.translate(121,128);c.rotate(j*PI*2/3);line(0,0,22,-47,14,ink);c.restore();
+      }
+    }else if(type==='refuge'){
+      for(const y of [85,139])for(const s of both)line(121,y+32,121+s*55,y,17,ink);
     }else if(type==='clock'){
       c.beginPath();c.arc(121,128,63,0,2*PI);c.strokeStyle=ink;c.lineWidth=11;c.stroke();
       line(121,128,121,84,10,ink);line(121,128,153,149,10,ink);
@@ -157,18 +170,11 @@ export function atlas(type,extra) {
     box(0,0,1024,256,'#0b1521');
     write('气闸出口',53,164,117,'#bef5ff');write('AIRLOCK',603,153,78);
   });
-  set('blocked',(w,h)=>{
-    box(0,0,w,h,'#26151a');box(13,13,180,178,'#ef5434');
-    line(40,156,103,43,12,'#231520');line(166,156,103,43,12,'#231520');line(35,157,171,157,12,'#231520');
-    line(103,79,103,119,13,'#231520');line(103,129,103,141,13,'#231520');
-    write('禁止开启',239,131,82,'#ffe3d2');write('DO NOT OPEN',611,120,51,'#ff9871');
-    for(const x of [215,994])for(const y of [25,179])bolt(x,y);
-  });
   set('escape',(w,h)=>{
     box(0,0,w,h,'#06352f');box(17,15,184,178,'#c9f9ec');
     line(108,167,108,44,17,'#124e47');
     for(const s of both)line(108,48,108+s*49,98,16,'#124e47');
-    write('检修通道',242,132,86);write('EXIT',701,139,99,'#c3ffea');
+    write('检修通道',242,132,86);write('SERVICE',661,131,68,'#c3ffea');
   });
   set('wash',(w,h)=>{
     const g=c.createLinearGradient(0,0,0,h);
@@ -236,7 +242,8 @@ export function kit(group,texture){
   const lit=new T.MeshBasicMaterial({vertexColors:true,map:texture,toneMapped:false});
   const halo=new T.MeshBasicMaterial({vertexColors:true,map:texture,transparent:true,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false});
   const shadow=new T.MeshBasicMaterial({vertexColors:true,map:texture,transparent:true,depthWrite:false});
-  for(const mat of [steel,print])surfaceFinish(mat);
+  const illumination={value:1};
+  for(const mat of [steel,print])surfaceFinish(mat,illumination);
   let base=new T.Matrix4();
   const batches=new Map(),v=vec(),color=new T.Color(),nm=new T.Matrix3();
   function local(x,y,z,q,fn){
@@ -290,6 +297,15 @@ export function kit(group,texture){
       group.add(mesh);
     }
     let current;
+    // Kill the monitor pixels, additive spill and painted reflections
+    // separately so the light preset survives a change of save slot.
+    group.userData.setPower=(powered=true)=>{
+      if(illumination.value===+powered)return;
+      illumination.value=+powered;
+      lit.color.setHex(powered?0xffffff:0);
+      glow.color.setHex(powered?0xffffff:0);
+      halo.visible=powered;
+    };
     // Repaint the emissive strips only when a lighting circuit switches.
     // Signs, instrument displays and safety pictograms retain their colours.
     group.userData.setLightColor=ink=>{

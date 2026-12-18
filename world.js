@@ -1,3 +1,6 @@
+import {makePlant} from './plantModels.js'
+import {openLock,sealTime} from './systems.js'
+import {doorTravel} from './doorMotion.js'
 import {makeTreasures} from './treasures.js'
 import {lockSpace} from './airlock.js'
 import {powerGrid} from './grid.js'
@@ -15,6 +18,10 @@ import {makeSky,earthVector,earthElevation,earthYaw} from './sky.js'
 
 import {stations,outside,wallsClear,iceSite,inBreach,breach} from './sites.js'
 import {plans,makeLayout} from './floorplans.js'
+import {makeRailLandscape} from './railLandscape.js'
+import {makePlatform,makeTrain} from './trainModel.js'
+import {stops,trackZ,zoneClear} from './zones.js'
+import {trainX,trainSpeed,door,railTarget} from './rail.js'
 export {stations,outside}
 export const rover={x:-4.74,z:4.24,yaw:2.22}
 export const player={x:0,z:8.6,yaw:0,pitch:-.048,body:0,dy:0}
@@ -23,6 +30,23 @@ export const clamp=(x,a,b)=>Math.min(b,Math.max(x,a))
 export const delta=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b))
 export const range=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export const heading=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
+// Retractable plug on the damaged service gallery, independent of the
+// original inner and outer lock. The vent cannot refill until it is down.
+function makeShutter(){
+  const shutter=new T.Group()
+  const box=(x,y,w,h,z,color)=>{
+    const mesh=new T.Mesh(new T.BoxGeometry(w,h,.085),new T.MeshStandardMaterial({color,metalness:.38,roughness:.52}))
+    mesh.position.set(x,y,z)
+    shutter.add(mesh)
+  }
+  box(0,1.67,2.84,3.35,0,0x344252)
+  for(let i=0;i<7;i++)box(0,.265+.468*i,2.61,.411,-.059,i%6?0x97a7b0:0xf49a42)
+  for(const x of [-1.23,1.23])box(x,1.67,.1,3.35,-.12,0x202a34)
+  box(0,1.67,1.65,.35,-.135,0x111a26)
+  for(let i=-2;i<=2;i++)box(i*.297,1.67,.14,.275,-.182,0xf0a147)
+  shutter.position.set(breach.x,0,-4.11)
+  return shutter
+}
 export function startScene(canvas){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'})
   if(!gl)throw Error('WebGL2')
@@ -58,7 +82,18 @@ export function startScene(canvas){
   s.normalBias=.021;s.bias=-.000145
   const hemi=new T.HemisphereLight(0xd4e6ff,0x858fa9,.66)
   const ground=makeTerrain({lite}),traces=makeTraces(player,rover,ground.userData.sample)
-  const grid=powerGrid([stations[0],stations[1],stations[4]],ground.userData.sample)
+  const grid=powerGrid([stations[0],stations[1],stations.find(s=>s.type==='control')],ground.userData.sample)
+  const railway=makeRailLandscape(),train=makeTrain()
+  train.position.set(stops[0],0,trackZ)
+  const platforms=stops.map((x,zone)=>{
+    const dock=makePlatform(zone)
+    dock.position.set(x,0,trackZ)
+    return dock
+  })
+  const plants=[makePlant(0),makePlant(1)]
+  scene.add(railway,train,...platforms,...plants)
+  railway.userData.update(null,0,[false,false],[false,false])
+  for(const dock of [train,...platforms])dock.userData.update({powered:false,restarted:false})
   scene.add(hemi,sun,sun.target,sky,ground,traces,grid)
   const fill=new T.DirectionalLight(0xcfe2ff,.28)
   fill.position.set(0,2,-5);scene.add(fill)
@@ -68,6 +103,12 @@ export function startScene(canvas){
     if(st.remote){
       st.perimeter=makePerimeter(st.type)
       st.obj.add(st.perimeter)
+    }
+    st.obj.userData.setPowered(false,false,false)
+    st.obj.userData.setDoors(1,1)
+    if(st.remote){
+      st.perimeter.userData.setPower(false,false,0)
+      st.perimeter.userData.setOpen(1)
     }
     scene.add(st.obj)
   }
@@ -84,15 +125,19 @@ export function startScene(canvas){
     st.shield=makeShield(st.type,st.shell.userData.atlas)
     st.shield.userData.update(st.maintenance!==false,0,false,st.repaired,true)
     st.inside.add(st.shell,st.shield,st.machines,st.panel)
-    // With the broken hull, the sun stays active even indoors. Keep
-    // directional light off surfaces behind the roof and outer shell.
-    if(st===iceSite)st.inside.traverse(m=>{
+    if(st===iceSite){
+      st.shutter=makeShutter()
+      st.inside.add(st.shutter)
+    }
+    // Every open airlock exposes the outside scene. Cast the shell's shadow
+    // on the deck and equipment so sunlight only enters through real openings.
+    st.inside.traverse(m=>{
       if(m.isMesh&&m.material?.isMeshStandardMaterial)m.receiveShadow=true
     })
     st.obj.add(st.inside)
   }
-  function lighting(st=null,lock=false,level=0,taken=[],openHull=false){
-    const visibleRoom=st||(openHull?iceSite:null)
+  function lighting(st=null,lock=false,level=0,taken=[],vent=null){
+    const openHull=!!vent,visibleRoom=st||vent
     const mode=visibleRoom?.lightMode??(visibleRoom?.maintenance===false?2:0)
     if(items)items.visible=!st
     if(visibleRoom)loadInterior(visibleRoom)
@@ -104,19 +149,32 @@ export function startScene(canvas){
     if(visibleRoom){
       const st=visibleRoom
       st.machines.userData.refreshLanguage()
-      st.panel.userData.setMode(mode,st.maintenance!==false,st.repaired??level>stations.indexOf(st))
+      st.panel.userData.setMode(mode,st.maintenance!==false,st.repaired,st.powered,st.pressurized,st.pumping)
+      st.shield.userData.setPower(st.powered)
+      st.shell.userData.setPower(st.powered)
       st.shell.userData.setLightColor(mode?lightColor(mode):null)
-      st.machines.userData.setPowered?.(level>stations.indexOf(st))
+      st.machines.userData.setPowered?.(st.repaired,st.powered)
       st.machines.userData.setTank?.(taken.includes(st.id))
     }
     const inside=st&&!lock&&!openHull
     ground.visible=sky.visible=traces.visible=truck.visible=grid.visible=!inside
-    grid.userData.power(level>0)
+    train.visible=railway.visible=!inside
+    for(const dock of [...platforms,...plants])dock.visible=!inside
+    grid.userData.power(level>0,!!stations[0].powered)
     sun.intensity=inside?0:3.73
     renderer.shadowMap.autoUpdate=!inside
     room.intensity=lock?13:openHull?4.5:0
-    if(openHull)room.position.set(iceSite.x+8.85,2.84,iceSite.z-2)
+    room.color.setHex(0xc2ecff)
+    if(openHull){
+      room.position.set(vent.x,2.84,vent.z+1.35)
+      room.color.setHex(0xff3626)
+    }
     if(lock)room.position.set(st.x,3.48,st.z+2)
+    if(visibleRoom&&!visibleRoom.powered){
+      room.position.set(player.x+.22,1.81,player.z)
+      room.color.setHex(0xc9e3ff)
+      room.intensity=2.25
+    }
     hemi.intensity=inside?(mode===2 ? .18 : .36):.54
     fill.intensity=inside ? .045 : .21
     illuminate(visibleRoom,mode,plans[visibleRoom?.type]?.lamps)
@@ -142,34 +200,58 @@ export function startScene(canvas){
     if(!items){items=makeTreasures();scene.add(items)}
     items.userData.update(player,state.found,t)
     const {x,z,yaw,pitch,body,dy}=player
+    const q=state.train,aboard=q.aboard
     const station=indoor||cycling?.s
-    const openHull=!cycling&&(!indoor||indoor===iceSite)&&range(player,iceSite)<52
-    const local=station||(openHull?iceSite:null)
+    // Keep a line of sight through both open leaves, even from outside.
+    let vent=null
+    if(!cycling&&!aboard){
+      if(indoor&&(openLock(indoor)||indoor.pumping))vent=indoor
+      if(!indoor)for(const s of stations){
+        if(!openLock(s)||z<s.z-.5||Math.abs(x-s.x)>24||z-s.z>46)continue
+        if(!vent||range(player,s)<range(player,vent))vent=s
+      }
+    }
+    const local=station||vent
+    const openHull=vent===iceSite
     if(local){
       loadInterior(local)
       // A returning player may already be on the sill. Never sweep the
       // moving plate through the suit when loading a save or auto-walking.
       const onSill=Math.abs(z-local.z-bulkheads[local.type].z)<shieldMargin
       local.shield.userData.update(local.maintenance!==false,dt,onSill,local.repaired)
+      if(local.shutter){
+        local.shutter.visible=!openLock(local)
+        local.shutter.position.y=local.pumping?3.42*(1-doorTravel(state.filling/sealTime)):0
+      }
     }
     if(software&&dt>0){
       // Maintain crisp stationary frames, and trim fill cost only during motion.
-      const signature=[x,z,yaw,pitch,body,dy,drive,first,state.stage,local?.lightMode,local?.shield.userData.progress,local?.shield.userData.lift,state.taken.join(),state.found.join(),state.cans,cycling?.t,stations[2].gate,stations[3].gate,rover.x,rover.z,rover.yaw].join('/')
+      const signature=[...state.power,...state.restarted,state.air.length,state.filling,q.fixed,q.unlock,q.seal,q.seconds,q.aboard,x,z,yaw,pitch,body,dy,drive,first,state.stage,local?.lightMode,local?.shield.userData.progress,local?.shield.userData.lift,state.taken.join(),state.found.join(),state.cans,cycling?.t,state.sealing?.outer,state.sealing?.inner,stations[2].gate,stations[3].gate,rover.x,rover.z,rover.yaw].join('/')
       if(lastSignature&&lastSignature!==signature)lastMoved=t
       lastSignature=signature
       const moving=t-lastMoved<.32
       const scale=moving?Math.min(maxRatio,Math.sqrt(320000/(innerWidth*innerHeight))):maxRatio
       if(renderer.getPixelRatio()!==scale)renderer.setPixelRatio(scale)
-      else if(!moving&&t-lastPaint<.65&&t>1.2)return
+      else if(!moving&&t-lastPaint<(state.power.some((v,i)=>v&&!state.restarted[i])?.1:.65)&&t>1.2)return
       lastPaint=t
     }
     // No scene cut at the torn bulkhead. Keep both sides rendered through
     // the opening and let the camera cross it before or after the player.
     setRover()
-    traces.userData.update(player,rover,!indoor&&!cycling&&speed>0,drive)
+    train.position.x=trainX(q)
+    railway.userData.update(q,t,state.power,state.restarted)
+    for(const s of stations)if(s.remote)s.perimeter.userData.setPower(s.powered,s.restarted,t)
+    const status=i=>({time:t,door:door(q),speed:trainSpeed(q),zone:railTarget(state),
+      repaired:q.fixed,powered:state.power[i],restarted:state.restarted[i]})
+    train.userData.update({...status(q.zone),arrived:!q.moving})
+    platforms.forEach((dock,i)=>{
+      dock.userData.update({...status(i),arrived:Math.abs(train.position.x-stops[i])<.01})
+      plants[i].userData.setPowered(state.power[i],state.restarted[i])
+    })
+    traces.userData.update(player,rover,!aboard&&!indoor&&!cycling&&speed>0,drive)
     truck.userData.animate(t,drive?speed:0,steer,dt)
     const fp=first
-    const height=(indoor||cycling&&z-cycling.s.z<4.5) ? .04 : ground.userData.sample(x,z)
+    const height=aboard?1.30:(indoor||cycling&&z-cycling.s.z<4.5) ? .04 : ground.userData.sample(x,z)
     if(drive){
       if(actor.parent!==truck)truck.add(actor)
       actor.rotation.y=0;actor.position.copy(truck.userData.seat)
@@ -186,11 +268,11 @@ export function startScene(canvas){
       camera.position.copy(eye)
       if(!drive) camera.position.y+=Math.sin(t*10)*.012*Math.min(1,Math.abs(speed))
     }else{
-      const dist=drive?8.4:cycling?2.6:indoor?3.25:4.53
+      const dist=drive?8.4:aboard?2.65:cycling?2.6:indoor?3.25:4.53
       const anchor=drive ? 1.04 : indoor ? .61 : .30
       const al=Math.sin(yaw),co=Math.cos(yaw)
       const r=Math.cos(pitch)*dist
-      const shoulder=cycling ? .28 : indoor ? .63 : 0
+      const shoulder=aboard?.48:cycling ? .28 : indoor ? .63 : 0
       let dx=-al*r+co*shoulder,dz=co*r+al*shoulder
       let dy=anchor-Math.sin(pitch)*dist
       // Keep the boom from crossing walls, the lunar surface or the ceiling.
@@ -199,12 +281,14 @@ export function startScene(canvas){
         const q=j/24, a=eye.x+dx*q,b=eye.z+dz*q
         const nearShield=station&&Math.abs(b-station.z-bulkheads[station.type].z)<.61
         const overhead=nearShield&&station.shield.userData.lift===1?raisedClearance-.15:2.82
-        const blocked=nearShield&&(eye.y+dy*q>overhead||station.shield.userData.progress<1) ? true :
+        const blocked=aboard ? Math.abs(a-train.position.x)>8.31||Math.abs(b-trackZ)>1.56||eye.y+dy*q>4.12||eye.y+dy*q<1.6 :
+          nearShield&&(eye.y+dy*q>overhead||station.shield.userData.progress<1) ? true :
           cycling ? !lockSpace(cycling,a,b,true)||eye.y+dy*q>2.85 :
           openHull&&inBreach(a,b,true) ? eye.y+dy*q>3.12 :
+          indoor&&openLock(indoor)&&Math.abs(a-indoor.x)<1.16&&b-indoor.z>=-.76?eye.y+dy*q>2.85:
           openHull&&b-iceSite.z>=breach.lip ? !outside(a,b,.22)||!wallsClear(a,b,.18,drive) :
           indoor ? !insideDeck(a-indoor.x,b-indoor.z,true,indoor)||eye.y+dy*q>3.86 :
-          !outside(a,b,.22)||!wallsClear(a,b,.18,drive)
+          !zoneClear(a,b,1.35)||!outside(a,b,.22)||!wallsClear(a,b,.18,drive)
         if(blocked){
           m=(j-1)/24;break
         }
@@ -216,11 +300,18 @@ export function startScene(canvas){
       }
     }
     camera.rotation.set(pitch,-yaw,0,'YXZ')
+    ground.userData.update(camera.position.x,camera.position.z)
     sky.position.copy(camera.position)
     const lx=8*Math.round(x/8),lz=8*Math.round((z-9)/8)
     sun.target.position.set(lx,0,lz);sun.position.set(lx-60,28,lz+15)
     const sealed=cycling&&cycling.outer===0&&player.z-cycling.s.z<3.95
-    lighting(station,!!cycling,state.stage,state.taken,openHull)
+    lighting(station,!!cycling,state.stage,state.taken,vent)
+    if(aboard){
+      room.position.set(x,3.92,z)
+      room.intensity=state.power[q.zone]?4.8:1.6
+      room.color.setHex(state.power[q.zone]&&!state.restarted[q.zone]?0xff3322:0xc2ecff)
+      hemi.intensity=state.power[q.zone]?.83:.28
+    }
     if(sealed){sun.intensity=0;ground.visible=false;grid.visible=false}
     if(openHull||station===iceSite)iceSite.machines.userData.setCans?.(state.cans)
     renderer.render(scene,camera)
@@ -229,7 +320,7 @@ export function startScene(canvas){
     tmp.set(x,y,z).project(camera)
     return {x:(.5+.5*tmp.x)*innerWidth,y:(.5-.5*tmp.y)*innerHeight,front:tmp.z<1}
   }
-  const dish=stations[4].obj
+  const dish=stations.find(s=>s.type==='control').obj
   const remote=new T.PerspectiveCamera(52,1,.3,2300)
   const mount=new T.Vector3(),axis=new T.Vector3(),origin=new T.Vector3()
   const standBy=[Math.atan2(-.526,-.746),Math.atan2(.506,Math.hypot(.526,.746))]
@@ -344,6 +435,7 @@ export function startScene(canvas){
     remote.aspect=aspect;remote.fov=portrait?48:37
     remote.near=.06;remote.updateProjectionMatrix()
     const x=-53,z=6,y=ground.userData.sample(x,z)
+    ground.userData.update(x,z)
     lighting();traces.visible=truck.visible=false
     if(actor.parent!==scene)scene.add(actor)
     actor.visible=true;actor.rotation.y=2.28

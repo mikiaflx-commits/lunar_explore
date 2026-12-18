@@ -1,0 +1,51 @@
+import {t} from './locale.js'
+
+// Read only through the completed-slot branch in dialogs.js.
+export function epilogue(){
+  const sections=[
+    [t('两道墙','The two walls'),
+      t('第一艘无人货船着陆后，林遥换下过一块散热板。背面完好，朝向着陆台的那面却像让针扎过。最细的一根冷却管漏了，管口嵌着一粒月砂。',
+      'Lin Yao had replaced a radiator after the first uncrewed freighter landed. The back was spotless. The side facing the pad was peppered with pinholes. A grain of lunar soil sat in a leak in the thinnest coolant tube.'),
+      t('后来，静海和回声谷四周又建了几座货运着陆台。工程队把月壤烧结成块，沿两座基地各筑了一圈挡墙。墙只能截住发动机喷流贴着地面掀来的砂砾。飞得高的，仍得靠设备自己的护板挡。',
+      'More cargo pads went up around Tranquility and Echo Basin. Crews built a ring of sintered regolith blocks around each settlement to catch grit that the engines blasted low across the surface. The equipment still needed its own shielding against debris that cleared the walls.'),
+      t('每圈墙只留了一道铁路口。货船下降前，两道闸门都要锁紧。哪边一断电，着陆许可立刻作废，失电一侧的配重就把闸门拉开。设计图上有一行小字。「救援列车必须能驶入全黑的站台。」',
+      'The only gap in each ring was the railway. Both gates had to lock before a freighter could descend. If either grid failed, landing clearance expired and counterweights drew the affected gate open. A note on the plans read, “A rescue train must be able to reach a dark platform.”')],
+    [t('02:32　末班车','02:32　The last train'),
+      t('那晚轮到地下避难舱做例行检查。许照、周祺、宋仪、何舟、顾晴、叶南在静海登车。02:32:07，西站的秤多了 516 公斤。第七栏空着。林遥还在外面检修。',
+      'The underground refuge was due for its routine inspection. Xu Zhao, Zhou Qi, Song Yi, He Zhou, Gu Qing and Ye Nan boarded at Tranquility. At 02:32:07 the west platform scale registered an extra 516 kilograms. The seventh line was blank. Lin was still outside on a maintenance call.'),
+      t('八十秒后，六个人在回声谷下了车。许照留在站台上，等大家把工具搬下去，才把空车发回静海。他想让林遥收工后也能过来。临走前他又回头嘱咐了一句。「别关灯。」',
+      'Eighty seconds later, all six stepped out at Echo Basin. Xu waited on the platform until the tools were clear, then sent the empty car back so Lin could follow when she finished. On his way out he turned and added, “Leave the light on.”')],
+    [t('02:48　静默','02:48　Silence'),
+      t('月震把通信天线撞偏了。林遥腕上的六个定位点同时消失。静海的光伏跟踪架错了位，逆变器跳闸。回声谷的燃料电池站自动掐断了进气。两座发电站各管一区，隔着一千多米铁轨，谁也没法替另一头送电。',
+      'The quake knocked the dish off target. Six dots vanished from Lin’s wrist display at once. At Tranquility, the solar trackers slipped out of alignment and the inverter tripped. At Echo Basin the fuel cells cut off their gas supply. The two grids were independent. Neither could send power down the kilometer of track to the other.'),
+      t('黑匣子里，空车在 02:28:51 就回来了，比六个人上车还早。林遥校准授时站后才查清，列车实际到站是 02:39:51。主钟损坏后，系统用慢了十一分钟的备用钟补写了回程记录。去程的时间早已刻在西站的秤上。',
+      'The black box put the empty car back at 02:28:51, before anyone had boarded. Only after resetting the clocks did Lin recover the true arrival time, 02:39:51. When the master clock failed, the system rebuilt the return entry using a backup clock eleven minutes slow. The outbound time had already been stamped by the platform scale.')],
+    [t('红灯下','Under the red lights'),
+      t('夜检开始前，无人值守的地面设备舱已经把空气回收进储罐。等内外压差归零，气闸才敞开，屏蔽门照旧锁着。断电让所有站都停在了这一步。',
+      'Before the inspection, the unattended surface modules had pumped their air back into storage. Only when the pressure on both sides was equal did the airlocks open. The inner bulkheads stayed bolted. The blackout left every module that way.'),
+      t('林遥扳正最后一排光伏板，静海亮起一圈红灯。她穿过敞开的气闸，氧气表还在往下走。在屏蔽门前，她听见身后的双门落锁。直到舱压回升，侧门的锁销才松开。冰井站的检修廊塌了一段，制氧机也坏了。隔断破口后，完好的舱段靠储备气源恢复了供氧。',
+      'Lin straightened the last row of panels. A ring of red lights came on at Tranquility. Her oxygen gauge kept falling as she walked through the open lock. At the bulkhead she heard both doors seal behind her. Only when pressure rose did the side latch release. Part of the Ice Well gallery had collapsed and the oxygen generator was wrecked. Once the breach was isolated, reserve tanks supplied the intact section.')],
+    [t('地板下的敲击','The sound beneath the floor'),
+      t('能源站的故障记录器保住了断线前最后一帧遥测。六条曲线一齐抬头，每条多了 2 kW。许照明明关了泵，表却还在走。林遥把图像放大了两次，才看清表头上印着的「远端」。',
+      'The fault recorder at Power had saved one last frame of telemetry before the line went dead. Six traces rose together, each by 2 kW. Xu had shut off the pumps, yet the reading kept climbing. It took Lin a long time to notice the word in the corner of the meter. “Remote.”'),
+      t('回声谷地下 18 米，六个人被封在 B-6 避难舱里。宋仪赶在隔离前卡住了冷却阀。应急氧气接通，舱内独立电池接手了六套维生设备。那多出来的 12 kW 就在这里。',
+      'Eighteen meters below Echo Basin, all six were sealed inside refuge B-6. Song had wedged the coolant valve open before the isolation doors shut. Emergency oxygen flowed and the refuge battery took over six life-support units. That was where the extra 12 kW had gone.'),
+      t('周祺用扳手敲检修梁，一短两长。隔间那头有人倒过来回了两长一短。梁和铁轨共用一排地锚，六下敲击一路传到了静海。中继站地板下的传感器比天线支架上的早了 18 毫秒。关掉无线电，手掌贴着舱壁，依然能感觉到。',
+      'Zhou tapped a wrench against a service beam. One short, two long. Someone across the partition answered in reverse. The beam shared anchors with the railway, and all six knocks reached Tranquility. A sensor beneath the relay floor felt them 18 milliseconds before the one on the antenna mount. Even with the radio off, Lin could feel them through the wall.')],
+    [t('把信号带回家','Carry it home'),
+      t('静海优先抢修对地通信和授时设备，回声谷优先保井下通风。天线对准地球后，林遥听见陆航在叫她的名字。她连答了三次。地球只能收到载波。窄带求救信标还能发五位数，可她该填哪间舱的地址？',
+      'Tranquility gave priority to Earth communications and timekeeping. At Echo Basin, underground ventilation came first. Once the dish was aligned, Lin heard Lu Hang calling her name. She answered three times. Earth could only pick up the carrier. The distress beacon could still send five digits, but which room should she send help to?'),
+      t('林遥重接牵引控制器，静海的墙灯转蓝。列车停在第二道墙前，扫过漆黑的门洞，确认轨道净空后缓缓开了进去。到站时，车上的备用电池替她开了门。',
+      'Lin rewired the traction controller and the west wall turned blue. The car stopped at the second wall, scanned the dark opening and eased through. At the platform the car’s own battery opened the doors.'),
+      t('林遥重新给燃料电池供气。地震阵列找到了敲击的源头，双泵把新鲜空气送回地下。深层控制站的六条曲线有了起伏。她把手指按在腕上，跟其中一条数了十几拍。',
+      'Lin restored the gas feed to the fuel cells. The seismic array traced the knocks, and the twin pumps sent fresh air below. Six traces pulsed across the screen at Deep Control. She put two fingers to her wrist and counted a dozen beats along with one of them.'),
+      t('跨区数据线仍旧不通。林遥把记录存进宇航服，逐段核验返程线路，重启回声谷站，亲自带着数据回到静海。通信中心的地址表里，只有 B-6 同时符合新增负载、低温管路和 240 毫秒的往返延迟。地球终于收到了救援坐标。陆航又问了一遍，舱外的那个人呢？',
+      'The data link between the basins was still down. Lin saved the traces in her suit, checked each section of the return track and restarted Echo Basin Station. She carried the data home. In the address table at Control, only B-6 matched the added load, cryogenic line and 240 ms round trip. Earth finally had the rescue coordinates. Lu Hang asked again about the person still outside.')],
+    [t('第七声','The seventh knock'),
+      t('林遥把手套按在签到板上。铁轨响了最后一下。那是许照装在轨旁的电磁锤，收到地球的回执和最后一套宇航服的签到，才会敲响。这样，哪怕隔离舱里一片漆黑，另外六个人也能知道她平安回来了。',
+      'Lin pressed her glove to the check-in plate. The rail rang once more. Xu had fitted a striker to the track. It fired only when both Earth’s acknowledgment and the last suit’s check-in arrived. Even in total darkness, the six inside would know she was home.'),
+      t('等救援队打开 B-6，许照带出来一张折了四折的夜班名册。最后一行有只小小的保温杯。墨水已经蹭花了。林遥把纸摊在膝盖上，在杯子旁边补上了自己的名字。',
+      'When the rescue team opened B-6, Xu brought out a folded copy of the night roster. The tiny flask drawn on the last line was smudged. Lin spread the paper across her knee and signed her name beside it.')]
+  ]
+  return sections.map(([head,...lines])=>'<section><h3>'+head+'</h3>'+lines.map(s=>'<p>'+s+'</p>').join('')+'</section>').join('')
+}

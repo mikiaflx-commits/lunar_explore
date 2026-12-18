@@ -1,9 +1,18 @@
 import {stations} from './sites.js'
+import {plants,plantBounds} from './plants.js'
+import {radius as zoneRadius,eastX,stops,trackZ} from './zones.js'
 import * as THREE from 'three';
 
 // All procedural detail is tied to lunar coordinates, so a map, the rover and
 // the camera can query the same surface before or after the meshes are made.
-const pads = stations.map(s=>[s.x,s.z,s.remote?39:s.w+1,s.remote?49:s.d+1]);
+const midpoint=eastX/2
+// On the coarse grid the sensor footings fall between z=75 and z=112.5.
+// Keep those entire triangles level, not only the rails themselves.
+const ballast=21
+const pads=stations.map(s=>[s.x,s.z,s.remote?43:s.w+5,s.remote?53:s.d+5,s.remote?41:11])
+const equipment=plants.flatMap(p=>plantBounds(p.zone,0))
+for(const {x,z,perimeter:[w,e,n,s]} of plants)
+  pads.push([x+(w+e)/2,z,(e-w)/2+3,3-n,s+8])
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = t => Math.max(0, Math.min(1, t));
 const ease = t => t * t * (3 - 2 * t);
@@ -26,15 +35,19 @@ function noise(x, z) {
 }
 
 function padDistance(x, z) {
-  let d = Infinity;
+  // Leave a full ring of samples level around each apron. Even the largest
+  // triangles crossed by the train must sit completely below the sleepers.
+  let d=Math.max(stops[0]-20-x,x-stops[1]-20,Math.abs(z-trackZ)-ballast)
+  for(const stop of stops)d=Math.min(d,Math.max(Math.abs(x-stop)-25,Math.abs(z-trackZ-3)-14))
   for (const p of pads) {
-    d = Math.min(d, Math.max(Math.abs(x-p[0])-p[2], Math.abs(z-p[1]+(p[3]- (p[2]===39?37:7))/2)-(p[3]+(p[2]===39?37:7))/2));
+    d = Math.min(d, Math.max(Math.abs(x-p[0])-p[2],z-p[1]-p[4],p[1]-z-p[3]));
   }
   return d;
 }
 
 function shadowAtBase(x, z) {
   let d = Infinity;
+  for(const [w,e,n,s] of equipment)d=Math.min(d,Math.max(w-x,x-e,n-z,z-s))
   for (const p of stations) {
     const u = Math.abs(x-p.x), v=z-p.z;
     const hall=Math.max(u-p.w,Math.abs(v+p.d/2)-p.d/2);
@@ -52,7 +65,7 @@ function impact(x, z, radius) {
   const s = radius * 1.6;
   for (let j = Math.floor((z - s) / 16); j <= (z + s) / 16; j++) {
     for (let i = Math.floor((x - s) / 16); i <= (x + s) / 16; i++) {
-      const id = i + 64 * j;
+      const id = i + 256 * j;
       if (!bins.has(id)) bins.set(id, []);
       bins.get(id).push(crater);
     }
@@ -73,8 +86,23 @@ for(let i=0;i<480;i++){
   const a=seed()*6.283,d=175+seed()*221
   impact(d*Math.cos(a),d*Math.sin(a),3+15*seed()**2)
 }
+// A secondary ejecta fan and a string of larger impacts scar the east basin.
+for(let i=0;i<760;i++){
+  const theta=seed()*Math.PI*2,d=390*Math.sqrt(seed())
+  impact(eastX+d*Math.cos(theta),d*Math.sin(theta),2+seed()**3*16)
+}
+for(let i=0;i<13;i++){
+  const u=i/12
+  impact(eastX-225+u*462,141-u*250+Math.cos(i*1.59)*22,10+14*seed())
+}
+impact(eastX-156,52,37)
+impact(eastX+109,106,49)
+impact(eastX+193,-101,36)
+impact(eastX-69,-146,43)
 function basin(x, z) {
-  const distance = Math.min(padDistance(x, z), Math.max(Math.abs(x) - 6, Math.abs(z - 4) - 8));
+  const centre=x<midpoint?0:eastX
+  const r=Math.sqrt((x-centre)**2+z*z)
+  const distance=Math.min(padDistance(x,z),Math.abs(r-zoneRadius)-9,Math.max(Math.abs(x)-6,Math.abs(z-4)-8))
   if (distance <= 0.65) return 0;
   let y = 0.84 * noise(x / 44, z / 44)
         + 0.58 * noise(x / 19, z / 19)
@@ -82,7 +110,11 @@ function basin(x, z) {
         + 0.083 * noise(x / 3, z / 3)
         + 0.035 * noise(x / 1.25, z / 1.25)
         + 0.016 * noise(x / 0.5, z / 0.5);
-  const list = bins.get(Math.floor(x / 16) + 64 * Math.floor(z / 16));
+  if(x>midpoint){
+    const fold=(x-eastX)*.029+z*.019+.81*noise(x/32,z/32)
+    y+=smooth(midpoint,midpoint+140,x)*(1.18*Math.sin(fold)+.39*Math.cos(fold*2.38)+.52*noise(x/11,z/15))
+  }
+  const list = bins.get(Math.floor(x / 16) + 256 * Math.floor(z / 16));
   if (list) {
     const ripple = 0.057 * noise(x / 3.8, z / 3.8) + 0.023 * noise(x, z);
     for (const c of list) {
@@ -122,12 +154,38 @@ function mountains(x, z, r) {
   return Math.max(first, second, third) + (crags + noise(a / 32, b / 32) * 6.7) * envelope;
 }
 
-export function heightAt(x, z) {
-  const r = Math.sqrt(x * x + z * z);
-  if(r<375)return basin(x,z)
-  const h=mountains(x/2.55,z/2.55,r/2.55)*2.55
-  return r>=443?h:mix(basin(x,z),h,smooth(375,443,r))
+function terrainHeight(x,z) {
+  const q=x<midpoint?x:x-eastX, r=Math.sqrt(q*q+z*z)
+  if(r<382)return basin(x,z)
+  const ridge=u=>mountains(u/2.55,z/2.55,Math.sqrt(u*u+z*z)/2.55)*2.55
+  const weight=smooth(midpoint-44,midpoint+44,x)
+  const west=weight<1?ridge(x):0
+  const east=weight>0?1.17*ridge(x-eastX):0
+  let h=mix(west,east,weight)
+  // Cut the whole interbasin right of way, including both portal approaches.
+  // A pair of offset impacts opens up the view on alternate sides of the car.
+  const d=Math.abs(z-trackZ)
+  if(x>=stops[0]&&x<=stops[1]&&d<320){
+    if(d<=ballast)return 0
+    const south=z>trackZ
+    const rubble=noise(x/17,z/21)
+    const width=50+16*noise(x/56,z/79)+7*rubble
+    const bank=Math.max(h,29+10*noise(x/28,z/21)+6*rubble)
+    h=mix(h,bank*smooth(ballast,width,d),1-smooth(60,130,d))
+    const dx=(x-midpoint+(south?103:-106))/(south?145:97)
+    const dz=(d-(south?121:88))/(south?108:76)
+    const bowl=Math.hypot(dx,dz)+rubble*.055
+    const floor=(south?-16:-9)+rubble*4+3*noise(x/31,z/36)
+    const rim=(south?15:10)*(1-smooth(.95,1.47,bowl))
+    h=mix(h,mix(floor,h+rim,smooth(.37,1,bowl)),smooth(ballast,42,d))
+  }
+  return r>=443?h:mix(basin(x,z),h,smooth(382,443,r))
 }
+
+// Before construction we can answer analytical queries. Once the paired
+// grids exist, traces, rover suspension and props use the rendered triangles.
+let surface
+export function heightAt(x,z){return surface?surface(x,z):terrainHeight(x,z)}
 
 // Pack periodic fine relief gradients, grain albedo and dust into one tile.
 // At runtime three rotated/scaled layers suppress repetition at low angles.
@@ -216,25 +274,32 @@ function surfaceMaterial(map) {
 
 // Nest square grids with two-to-one spacing. Odd boundary vertices lie
 // directly on the neighbouring coarse edge, so the joins have no cracks.
-function horizon(group, material, lite) {
-  const half = lite ? 60 : 96, width = 2 * half + 3;
+function horizon(group,material,lite,centre) {
+  // Add a far ring for the longer line instead of stretching the local
+  // landing and rover meshes. Ring 5 ends exactly at the shared seam.
+  const half=lite?56:80,width=2*half+3,seamLevel=5,maxLevel=seamLevel+2
   const index = (x, z) => (z + half + 1) * width + x + half + 1;
   const levels = [];
-  for (let level = 0; level <= 5; level++) {
-    const step = 30 / half * 2 ** level, hole = level ? half / 2 : 0;
+  for (let level = 0; level <= maxLevel; level++) {
+    const seam=half*2**(seamLevel-level)
+    const step=midpoint/seam,hole=level?half/2:0
     const grid = new Float32Array(width * width);
     levels.push({step, grid});
     for (let j = -half - 1; j <= half + 1; j++) {
       for (let i = -half - 1; i <= half + 1; i++) {
         if (Math.max(Math.abs(i), Math.abs(j)) < hole - 1) continue;
-        grid[index(i, j)] = heightAt(i * step, j * step);
+        if((centre?-i:i)>seam+1)continue;
+        grid[index(i,j)]=terrainHeight(centre+i*step,j*step)
       }
     }
-    if (level < 5) {
+    if (level < maxLevel) {
       for (let i = -half + 1; i < half; i += 2) {
         for (const e of [-half, half]) {
           grid[index(i, e)] = (grid[index(i - 1, e)] + grid[index(i + 1, e)]) / 2;
-          grid[index(e, i)] = (grid[index(e, i - 1)] + grid[index(e, i + 1)]) / 2;
+          // Across the track seam the neighbour is the other basin's
+          // same-resolution grid. Keep its full set of height samples.
+          if(level!==seamLevel||(centre?-e:e)!==half)
+            grid[index(e, i)] = (grid[index(e, i - 1)] + grid[index(e, i + 1)]) / 2;
         }
       }
     }
@@ -246,25 +311,30 @@ function horizon(group, material, lite) {
       let k = 0, e = 0;
       for (let j = z0; j <= z1; j++) {
         for (let i = x0; i <= x1; i++, k++) {
-          const s = index(i, j), x = i * step, z = j * step, y = grid[s];
+          const s=index(i,j),x=centre+i*step,z=j*step,y=grid[s]
           const nx = (grid[s - 1] - grid[s + 1]) / (2 * step);
           const nz = (grid[s - width] - grid[s + width]) / (2 * step);
           const inv = 1 / Math.sqrt(1 + nx * nx + nz * nz);
           const cavity = (grid[s - 1] + grid[s + 1] + grid[s - width] + grid[s + width] - 4 * y) / step;
-          const ridge = smooth(130, 240, Math.sqrt(x * x + z * z));
+          const r=Math.sqrt((x-centre)**2+z*z)
+          const ridge=smooth(130,240,r)
+          const feldspar=centre?smooth(0,145,x-midpoint):0
+          const basalt=feldspar*smooth(-.65,.59,noise(x/64,z/62)+.43*noise(x/25,z/24))
+          const dust=1-.51*basalt+.22*feldspar*noise(x/99,z/41)
+          const shade=1-.37*(1-smooth(0,6,Math.abs(r-zoneRadius)))
           const albedo = (0.348 + 0.056 * noise(x / 25, z / 25) + 0.037 * noise(x / 7, z / 7)
                           + 0.03 * noise(x / 2, z / 2) + 0.027 * noise(x * 1.77, z * 1.77)) *
                           (1 - 0.32 * clamp(cavity) - 0.33 * ridge * clamp(nx * 1.6 - nz * 0.4)) *
-                          shadowAtBase(x, z);
+                          shadowAtBase(x, z)*dust*shade;
           positions[3 * k] = uv[2 * k] = x;
           positions[3 * k + 1] = y;
           positions[3 * k + 2] = uv[2 * k + 1] = z;
           normals[k * 3] = nx * inv;
           normals[k * 3 + 1] = inv;
           normals[k * 3 + 2] = nz * inv;
-          colors[k * 3] = albedo * (0.996 - ridge * 0.054);
+          colors[k * 3] = albedo * (0.996-ridge*.054-.092*basalt);
           colors[k * 3 + 1] = albedo * 0.993;
-          colors[k * 3 + 2] = albedo * (0.994 + ridge * 0.071);
+          colors[k * 3 + 2] = albedo * (.994+ridge*.071+.147*basalt);
           if (i === x1 || j === z1) continue;
           const a = k, b = k + cols, c = b + 1, d = k + 1;
           // Alternate diagonals to avoid the appearance of parallel folds.
@@ -284,8 +354,8 @@ function horizon(group, material, lite) {
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.receiveShadow = level < 4;
-      mesh.name = 'Lunar basin L' + level;
+      mesh.receiveShadow=level<=4;
+      mesh.name=(centre?'East':'West')+' basin L'+level;
       group.add(mesh);
     }
     // Separate chunks allow sections behind the camera to be culled.
@@ -293,14 +363,19 @@ function horizon(group, material, lite) {
     for (let j = -half; j < half; j += span) {
       for (let i = -half; i < half; i += span) {
         if (Math.abs(i + span / 2) < hole && Math.abs(j + span / 2) < hole) continue;
-        strip(i, j, i + span, j + span);
+        const lo=centre?Math.max(i,-seam):i
+        const hi=centre?i+span:Math.min(i+span,seam)
+        if(hi>lo)strip(lo,j,hi,j+span)
       }
     }
   }
   // Sample the exact rendered triangles when embedding surface details.
   return (x, z) => {
+    x-=centre
     const radius = Math.max(Math.abs(x), Math.abs(z));
-    const {grid, step} = levels.find(layer => layer.step * half > radius);
+    const layer=levels.find(layer=>layer.step*half>=radius)
+    if(!layer)return terrainHeight(x+centre,z)
+    const {grid,step}=layer
     const i = Math.floor(x / step), j = Math.floor(z / step);
     const u = x / step - i, v = z / step - j, s = index(i, j);
     const a = grid[s], b = grid[s + width], c = grid[s + width + 1], d = grid[s + 1];
@@ -367,15 +442,19 @@ function fragmentMaterial(map) {
   return material;
 }
 
-function scatter(group, ground, lite, map) {
-  const rand = generator(8963), clusters = Array.from({length: 6}, () => []);
+function scatter(group,ground,lite,material,centre) {
+  const rand=generator(8963+centre),clusters=Array.from({length:9},()=>[])
+  const groups=[]
   const tau = Math.PI * 2;
   function stone(x, z, r) {
-    if (padDistance(x, z) < r + 0.08 || x * x + z * z < 0.45) return;
+    const d=Math.sqrt(x*x+z*z)
+    if((centre?-x:x)>midpoint||Math.abs(d-zoneRadius)<r*1.6+5)return
+    x+=centre
+    if (padDistance(x, z) < r*1.6 + 0.08 || x*x+z*z<.45) return;
     const start = Math.abs(x) < 6.1 && z > -4.2 && z < 6.1;
     if (start) r = Math.min(r, 0.018 + 0.085 * rand());
-    const detailed = x*x + z*z < (lite ? 30*30 : 48*48) && r > .078;
-    const shape = Math.floor(rand() * 3) + (detailed ? 3 : 0);
+    const detailed=d<(lite?30:48)&&r>.078;
+    const shape=Math.floor(rand()*3)+(detailed?3:d>145?6:0);
     clusters[shape].push({ x, z, r, y: ground(x, z) });
   }
 
@@ -384,8 +463,8 @@ function scatter(group, ground, lite, map) {
     [2000, 13, 0.011, 0.104], [1750, 34, 0.028, 0.24],
     [2100, 76, 0.054, 0.33], [2500, 142, 0.09, 0.36], [7500,376,0.055,0.44]
   ]) {
-    for (let i = 0; i < count * (lite ? 0.38 : 1); i++) {
-      const a = rand() * tau, radius = span * Math.sqrt(rand());
+    for (let i = 0; i < count * (lite ? .35 : .94)*(centre?.72:1); i++) {
+      const a=rand()*tau,radius=(centre?Math.max(46,span):span)*Math.sqrt(rand());
       const x = Math.cos(a) * radius, z = Math.sin(a) * radius;
       if (noise(x * 0.36, z * 0.36) + rand() < 0.28) continue;
       stone(x, z, low + (high - low) * rand() ** 3.1);
@@ -405,13 +484,19 @@ function scatter(group, ground, lite, map) {
     const a = tau * rand(), d = 382 + rand() * 180;
     stone(Math.cos(a) * d, Math.sin(a) * d, 0.41 + 3.7 * rand() ** 3);
   }
+  // Slabs from the blasted cutting lie on either side of the ballast.
+  const cutting=midpoint-zoneRadius
+  for(let i=0;i<cutting*(lite?1.15:2.4);i++){
+    const x=(centre?-1:1)*(zoneRadius+rand()*cutting)
+    const z=trackZ+(rand()>.5?1:-1)*(ballast+rand()**1.35*36)
+    stone(x,z,.61+rand()**2*4.23)
+  }
 
   const dummy = new THREE.Object3D(), color = new THREE.Color();
-  const material = fragmentMaterial(map);
   for (let variant = 0; variant < clusters.length; variant++) {
     const stones = clusters[variant];
     if (!stones.length) continue;
-    const mesh = new THREE.InstancedMesh(brecciaShape(variant > 2 ? 1 : 0, variant), material, stones.length);
+    const mesh = new THREE.InstancedMesh(brecciaShape(variant>=3&&variant<6?1:0,variant),material,stones.length);
     mesh.name = 'Impact ejecta ' + variant;
     mesh.castShadow = mesh.receiveShadow = true;
     stones.forEach(({x, y, z, r}, i) => {
@@ -421,9 +506,15 @@ function scatter(group, ground, lite, map) {
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       const brightness = 0.095 + 0.31 * rand();
-      mesh.setColorAt(i, color.setRGB(brightness, brightness * 0.98, brightness * 0.965));
+      mesh.setColorAt(i,centre?color.setRGB(brightness*.79,brightness*.87,brightness*.938):
+        color.setRGB(brightness, brightness*.98, brightness*.965));
     });
     group.add(mesh);
+    groups.push([mesh,variant<3?315:variant<6?174:midpoint+245])
+  }
+  return (x,z)=>{
+    const d2=(x-centre)**2+z*z
+    for(const [mesh,range] of groups)mesh.visible=d2<range*range
   }
 }
 
@@ -431,8 +522,12 @@ export function makeTerrain({ lite = false } = {}) {
   const group = new THREE.Group();
   group.name = 'Lunar surface';
   const map = regolithMap();
-  const sample = horizon(group, surfaceMaterial(map), lite);
-  group.userData.sample = sample;
-  scatter(group, sample, lite, map);
+  const surfaceMat=surfaceMaterial(map),rocks=fragmentMaterial(map)
+  const west=horizon(group,surfaceMat,lite,0),east=horizon(group,surfaceMat,lite,eastX)
+  surface=(x,z)=>x<midpoint?west(x,z):east(x,z)
+  group.userData.sample=surface
+  const showWest=scatter(group,surface,lite,rocks,0)
+  const showEast=scatter(group,surface,lite,rocks,eastX)
+  group.userData.update=(x,z)=>{showWest(x,z);showEast(x,z)}
   return group;
 }

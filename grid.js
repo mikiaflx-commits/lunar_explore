@@ -44,7 +44,7 @@ export function powerGrid(stations,height){
   geo.computeVertexNormals()
   const lines=new T.Mesh(geo,material)
   lines.receiveShadow=lines.castShadow=true;net.add(lines)
-  const guide=new T.MeshBasicMaterial({color:0xffb452})
+  const guide=new T.MeshBasicMaterial({color:0,toneMapped:false,name:'Cable guide lights'})
   const bases=new T.InstancedMesh(new T.BoxGeometry(.29,.125,.89),new T.MeshStandardMaterial({color:0x313a49,roughness:.65}),36)
   const lights=new T.InstancedMesh(new T.BoxGeometry(.088,.045,.61),guide,36)
   const mat=new T.Matrix4();let i=0
@@ -55,6 +55,6 @@ export function powerGrid(stations,height){
   }
   bases.castShadow=bases.receiveShadow=true
   net.add(bases,lights)
-  net.userData.power=on=>guide.color.setHex(on?0x82fbff:0xffb452)
+  net.userData.power=(repaired,powered=true)=>guide.color.setHex(!powered?0:repaired?0x82fbff:0xff432d)
   return net
 }

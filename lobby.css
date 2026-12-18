@@ -163,6 +163,38 @@
 /* Radio text can use a different language from the interface. */
 .lobbyPreferences,.captionSettings{display:flex;align-items:center}
 .lobbyPreferences{position:relative;gap:clamp(14px,2vw,32px)}
+#lobby [data-fullscreen],#panel [data-fullscreen]{height:40px;width:40px;color:#c0dce8;background:#060f1bd9;border:1px solid #ffffff42;border-radius:4px}
+#panel [data-fullscreen]{position:absolute;top:20px;right:65px;width:auto;height:35px;padding:0 10px;font-size:13px}
+#panel [data-fullscreen] kbd{height:21px;min-width:21px;font-size:11px;border-color:var(--line)}
+[data-fullscreen] svg{width:19px;height:19px}
+#game [data-fullscreen][aria-pressed=true]{color:var(--ice);border-color:#7eeafa80;background:#1c3949}
+#game [data-fullscreen]:hover{color:#fff;border-color:var(--ice)}
+#displayNotice{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);z-index:12;pointer-events:none;width:max-content;max-width:92%;padding:10px 16px;border:1px solid #ff9a5066;border-radius:4px;color:#ffcc99;background:#101922f5;font-size:14px;text-align:center}
+@media(min-width:891px) and (max-width:1100px){
+ #hud .topRight{gap:7px}
+ #hud .topRight button{width:34px;height:34px}
+ #hud #link{font-size:12px;gap:5px;margin-right:2px}
+ #hud .nav{width:28vw}
+}
+@media(max-width:990px){
+ .lobbyPreferences{gap:9px}
+ #lobby [data-fullscreen]{height:36px;width:36px}
+}
+@media(max-width:540px){
+ #panel [data-fullscreen] span,#panel [data-fullscreen] kbd{display:none}
+ #panel [data-fullscreen]{width:35px;padding:0}
+ #panel.pausePanel .eyebrow{max-width:calc(100% - 86px)}
+ #lobby [data-fullscreen]{height:34px;width:34px}
+}
+@media(max-width:390px){
+ .expedition small{display:none}
+ .expedition{letter-spacing:.06em}
+ .lobbyPreferences{gap:6px}
+ .brand small{display:none}
+}
+@media(max-width:355px){
+ .expedition span,.brand div{display:none}
+}
 .captionSettings{gap:2px;font-size:13px;color:#bdd0df;white-space:nowrap}
 .captionSettings span{margin-right:10px}
 .captionSettings button{padding:7px 12px;font-size:13px;line-height:1.2;color:#abc3d4;border-radius:2px}

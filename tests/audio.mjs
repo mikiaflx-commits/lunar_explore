@@ -123,6 +123,28 @@ try{
     check(stats(effects,10.3*48000,10.99*48000).peak<.001,'mute failed')
     const fx=stats(effects,0,effects.length)
     check(fx.peak<.85 && fx.jump<.21,'effect peak or discontinuity '+JSON.stringify(fx))
+    // An isolated motor should emit an unlock, coast to silence on pause,
+    // resume mid-stroke without a new unlock and click once at the stop.
+    const doors=['hatch','airlock','lift','platform','yardGate','railGate']
+    const {transport:d,audio:m}=setup(2*doors.length,48000)
+    const events=[]
+    doors.forEach((name,i)=>{
+      const at=i*2
+      events.push(schedule(d,at+.01,()=>{m.play(name);m.setDoor(name,.08)}))
+      events.push(schedule(d,at+.22,()=>m.setDoor(name,.48)))
+      events.push(schedule(d,at+.58,()=>m.stopDoor()))
+      events.push(schedule(d,at+1,()=>m.setDoor(name,.62)))
+      events.push(schedule(d,at+1.35,()=>m.stopDoor(true)))
+    })
+    const motors=await d.startRendering()
+    await Promise.all(events)
+    doors.forEach((name,i)=>{
+      const peak=(start,end)=>stats(motors,(2*i+start)*48000,(2*i+end)*48000).peak
+      check(peak(.02,.18)>.03&&peak(.42,.56)>.012,name+' release / motor missing')
+      check(peak(.87,.98)<.001,name+' not silent on pause')
+      check(peak(1.1,1.32)>.012&&peak(1.36,1.45)>.04,name+' resume / latch missing')
+      check(peak(1.73,1.99)<.001&&peak(0,2)<.65,name+' stuck / clipped')
+    })
     return {order,levels,maxNotes,fx,ms,duration:total}
   },!!out)
   console.log(JSON.stringify(report,null,2))

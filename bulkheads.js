@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {kit} from './interior.js'
+import {advanceDoor,doorTime,doorTravel,warningColor} from './doorMotion.js'
 
 // The shield is opaque to movement even through the armoured observation port.
 // All dimensions are station-local metres.
@@ -8,7 +9,10 @@ export const bulkheads={
   relay:  {z:-4.44,  x:-1.22,half:1.04,left:-3.08,right:3.08,windowX: .93},
   ice:    {z:-11.083,x: 7.86,half:1.16,left: 1.50,right:11.45,windowX:5.50},
   clock:  {z:-4.921, x: 2.34,half:1.38,left:-5.26,right:5.26,windowX:-.74},
-  control:{z:-3.927, x: 2.12,half:1.27,left:-4.56,right:4.56,windowX:-.78}
+  control:{z:-3.927, x: 2.12,half:1.27,left:-4.56,right:4.56,windowX:-.78},
+  seismic:{z:-6.04,  x:-1.68,half:1.14,left:-3.65,right:3.65,windowX: .95},
+  pump:   {z:-5.49,  x: 2.11,half:1.32,left:-4.95,right:4.95,windowX:-.86},
+  refuge: {z:-7.56,  x:-1.91,half:1.24,left:-4.22,right:4.22,windowX: .80}
 }
 export const shieldMargin=.97
 export const suitMargin=.43
@@ -21,7 +25,7 @@ const reverse=q(0,Math.PI)
 export const raisedClearance=3.53
 const portY=1.689,portH=.642
 
-function observationGlass(carriage,width){
+function observationGlass(carriage,width,illumination){
   // The silvered inner face catches the long overhead lamps. Their position
   // moves with the reflected sight line, including the fainter second pane.
   const material=new T.MeshPhongMaterial({
@@ -29,7 +33,8 @@ function observationGlass(carriage,width){
     transparent:true,depthWrite:false,opacity:.17
   })
   material.onBeforeCompile=shader=>{
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    shader.uniforms.uStrips=illumination
+    shader.fragmentShader='uniform float uStrips;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 eyeRay=normalize(vViewPosition);
       vec3 r=inverseTransformDirection(reflect(-eyeRay,normal),viewMatrix);
       float grazing=pow(clamp(1.0-abs(dot(eyeRay,normal)),0.,1.),3.);
@@ -37,8 +42,8 @@ function observationGlass(carriage,width){
       float strip=abs(ray.y-.047-.22*ray.x);
       float lights=(1.-smoothstep(.003,.013,strip))+.35*(1.-smoothstep(.002,.005,abs(strip-.026)));
       float haze=(1.-smoothstep(.0,.119,strip))*.39;
-      diffuseColor.a+=.47*grazing+.145*lights+.11*haze;
-      outgoingLight+=vec3(.41,.71,.89)*(.19+grazing+lights+.65*haze);
+      diffuseColor.a+=.47*grazing+uStrips*(.145*lights+.11*haze);
+      outgoingLight+=vec3(.41,.71,.89)*(.19+grazing+uStrips*(lights+.65*haze));
       #include <opaque_fragment>
     `)
   }
@@ -57,13 +62,15 @@ export function makeShield(type,texture){
   const root=new T.Group(),frame=kit(root,texture)
   root.name='Radiation shield • '+type
   root.position.z=z
-  const carriage=new T.Group(),leaf=new T.Group(),signals=new T.Group()
-  root.add(carriage)
+  const carriage=new T.Group(),leaf=new T.Group(),signals=new T.Group(),guides=new T.Group()
+  root.add(carriage,guides)
   carriage.add(leaf,signals)
   carriage.name='Retractable armoured wall'
   leaf.name='Pocket hatch'
+  signals.name='Hatch signals'
+  guides.name='Lift signals'
   const {box,tube,bar,panel,finish,local}=kit(carriage,texture)
-  const door=kit(leaf,texture),status=kit(signals,texture)
+  const door=kit(leaf,texture),status=kit(signals,texture),liftLights=kit(guides,texture)
   const length=right-left,mid=(left+right)*.5,lintel=2.99
 
   // The receiving cassette and its vertical guides remain on the building.
@@ -76,6 +83,7 @@ export function makeShield(type,texture){
     for(let i=0,n=Math.ceil(length/.61);i<n;i++){
       const u=left+(i+.5)*length/n
       frame.box(u,3.607,.441*f,.202,.029,.022,i%3?seal:gold)
+      if(i%2===0)liftLights.lamp(u,3.555,.457*f,.352,.032,.024,0xffffff)
     }
   }
   for(const s of sides){
@@ -88,6 +96,7 @@ export function makeShield(type,texture){
       for(const f of sides)frame.tube([u,y,.369*f],[u,y,.39*f],.044,alloy)
     }
     for(const f of sides){
+      for(const y of [.712,1.744,2.792])liftLights.lamp(u,y,.365*f,.054,.629,.032,0xffffff)
       frame.box(x+s*(half-.093),.065,.356*f,.116,.021,.68,black)
       frame.lamp(x+s*(half-.093),.079,.356*f,.039,.008,.64,0xffffff)
     }
@@ -129,7 +138,8 @@ export function makeShield(type,texture){
       box((l+r)*.5,y,.281*f,r-l,.054,.016,alloy)
     }
   }
-  const pane=observationGlass(carriage,windowHalf)
+  const illumination={value:1}
+  const pane=observationGlass(carriage,windowHalf,illumination)
   pane.position.set(px,portY,0)
   for(const f of sides)local(px,portY,0,f<0?reverse:q(),()=>{
     const hw=windowHalf
@@ -216,7 +226,13 @@ export function makeShield(type,texture){
     door.lamp(0,1.689,f*.114,w*.345,.083,.009,0xffd7b0)
     door.box(0,2.842,f*.071,w-.272,.104,.025,gold)
   }
-  frame.finish();finish();door.finish();status.finish()
+  frame.finish();finish();door.finish();status.finish();liftLights.finish()
+  const circuits=[root,carriage,leaf,signals,guides].map(group=>group.userData.setPower)
+  root.userData.setPower=(powered=true)=>{
+    if(illumination.value===+powered)return
+    illumination.value=+powered
+    for(const setPower of circuits)setPower(powered)
+  }
 
   // Trim hidden stock inside the receiver rather than projecting it above
   // the hull or across the window. All visible trim moves with the carriage.
@@ -226,18 +242,17 @@ export function makeShield(type,texture){
     const position=mesh.geometry.attributes.position
     parts.push({mesh,position,rest:position.array.slice(),hatch:mesh.parent===leaf})
   })
-  const ease=u=>u*u*(3-2*u)
   let progress,lift
   root.userData.update=(open,dt,atThreshold=false,repaired=false,snap=false)=>{
     const direct=snap||progress===undefined
-    const next=open||repaired?(direct||atThreshold?1:Math.min(1,progress+dt/.49)):0
-    const raised=repaired?(direct?1:Math.min(1,lift+dt/1.5)):0
+    const next=open||repaired?(direct||atThreshold?1:advanceDoor(progress,dt,doorTime.hatch)):0
+    const raised=repaired?(direct?1:advanceDoor(lift,dt,doorTime.lift)):0
     if(next===progress&&raised===lift)return
     progress=next;lift=raised
-    const travel=ease(progress)*(w+.097)
+    const travel=doorTravel(progress)*(w+.097)
     leaf.position.x=x-direction*travel
     leaf.visible=progress<1
-    carriage.position.y=(raisedClearance+.032)*ease(lift)
+    carriage.position.y=(raisedClearance+.032)*doorTravel(lift)
     carriage.visible=lift<1
     const limit=travel-half-.079
     for(const {mesh,position,rest,hatch} of parts){
@@ -249,9 +264,14 @@ export function makeShield(type,texture){
       position.needsUpdate=true
       mesh.geometry.boundingBox=mesh.geometry.boundingSphere=null
     }
-    const color=open||repaired?'#65ffe0':'#ff472d'
-    signals.userData.setLightColor(color)
-    root.userData.setLightColor(color)
+    // Keep the main opening red while only the side passage is available.
+    // Its stationary guides stay visible even after the wall retracts.
+    const liftColor=lift===1?0x65ffe0:lift===0?0xff472d:warningColor(lift,doorTime.lift)
+    const sideColor=lift>0?liftColor:progress===1?0x65ffe0:progress===0?0xff472d:warningColor(progress,doorTime.hatch)
+    guides.userData.setLightColor(liftColor)
+    signals.userData.setLightColor(sideColor)
+    leaf.userData.setLightColor(progress>0?sideColor:null)
+    root.userData.setLightColor(sideColor)
     root.userData.progress=progress
     root.userData.lift=lift
   }

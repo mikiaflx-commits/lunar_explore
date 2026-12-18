@@ -6,8 +6,10 @@ import {makeShield,shieldMargin,suitMargin,raisedClearance} from '../bulkheads.j
 import {bulkheads,canReach,canUse,lifting,deckFor,deckRoute,insideDeck,isBeyond,safeDeckPosition} from '../deck.js'
 import {makeLayout,plans} from '../floorplans.js'
 import {cabinLighting,lightColor,lampColors} from '../lighting.js'
+import {doorTime,warningColor} from '../doorMotion.js'
 
 const scene=new T.Scene(),illuminate=cabinLighting(scene)
+assert.ok(doorTime.hatch>=1.5&&doorTime.lift>=3)
 for(const site of stations){
   const s={...site,maintenance:false}
   const gate=bulkheads[s.type],deck=deckFor(s)
@@ -17,6 +19,10 @@ for(const site of stations){
   const repaired=safeDeckPosition(s,at('terminal'))
   assert.ok(!isBeyond(s,repaired)&&inside(repaired))
   const section=makeLayout(s.type),shield=makeShield(s.type,null)
+  const signal=name=>{
+    const attr=shield.getObjectByName(name).children[0].geometry.attributes.color
+    return new T.Color().fromBufferAttribute(attr,0).getHex()
+  }
   section.add(shield)
   s.shield=shield
   const [px,pz,yaw]=panelAt(s.type)
@@ -39,12 +45,18 @@ for(const site of stations){
   for(const open of [false,true]){
     s.maintenance=open
     if(open){
-      shield.userData.update(true,.24)
+      shield.userData.update(true,doorTime.hatch/2)
       section.updateMatrixWorld(true)
+      assert.equal(shield.userData.progress,.5)
+      assert.equal(signal('Hatch signals'),warningColor(.5,doorTime.hatch))
+      assert.equal(signal('Lift signals'),0xff472d)
       assert.ok(!insideDeck(gate.x,gate.z,false,s),'Cannot step through moving side hatch')
+      shield.userData.update(true,doorTime.hatch/2-.025)
+      assert.ok(!insideDeck(gate.x,gate.z,false,s),'Wait for the side hatch to finish retracting')
       view()
     }
-    shield.userData.update(open,1)
+    shield.userData.update(open,.025)
+    assert.equal(signal('Hatch signals'),open?0x65ffe0:0xff472d)
     section.updateMatrixWorld(true)
     view()
     for(const cam of [false,true]){
@@ -77,14 +89,18 @@ for(const site of stations){
   const through=()=>deckRoute(global(straight,gate.z-1.5),s,'out').points
   assert.ok(through().length>1,'Maintenance requires a detour')
   s.repaired=true
-  shield.userData.update(true,.75,false,true)
+  shield.userData.update(true,doorTime.lift/2,false,true)
   section.updateMatrixWorld(true)
   assert.ok(lifting(s)&&shield.userData.lift===.5)
+  assert.equal(signal('Lift signals'),warningColor(.5,doorTime.lift))
+  shield.userData.update(true,0,false,true)
+  assert.equal(signal('Lift signals'),warningColor(.5,doorTime.lift),'Pausing freezes the warning')
   assert.ok(clear(gate.windowX,.72)&&!clear(gate.windowX,2.46),'Shield is halfway into the overhead pocket')
   assert.ok(!insideDeck(gate.windowX,gate.z,false,s),'No crossing before the lift is complete')
-  shield.userData.update(true,.75,false,true)
+  shield.userData.update(true,doorTime.lift/2,false,true)
   section.updateMatrixWorld(true)
   assert.ok(!lifting(s)&&shield.userData.lift===1)
+  assert.equal(signal('Lift signals'),0x65ffe0)
   for(const x of [gate.windowX,straight,gate.x]){
     for(const camera of [false,true])assert.ok(insideDeck(x,gate.z,camera,s))
     for(const y of [.22,1.69,2.4,raisedClearance-.17])assert.ok(clear(x,y),s.type+' at '+x+','+y)

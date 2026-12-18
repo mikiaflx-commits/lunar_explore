@@ -1,6 +1,9 @@
 import { t } from './locale.js'
 import { scores, midi, timbre } from './score.js'
 
+// Motor pitch at full travel speed. The outer gates use a slower gearbox.
+const doorPitch={airlock:154,hatch:192,platform:132,lift:91,yardGate:79,railGate:64}
+
 // Music and effects are synthesized locally. Only interface and story cues
 // bypass the pause fade. There are no timers running while a tab is hidden.
 const SILENCE = .00001
@@ -180,8 +183,7 @@ export class AudioSystem {
     this.nextChord=at
   }
 
-  _startServo() {
-    // The calibration panel stays active while the rest of the world is paused.
+  _makeServo() {
     const c=this.ctx, bus=this._gain(this.fx), motor=this._gain(bus,0)
     const rotor=c.createOscillator(), gear=c.createOscillator()
     rotor.type='triangle'
@@ -199,7 +201,45 @@ export class AudioSystem {
     filter.connect(this._gain(motor,.061))
     const sources=[rotor,gear,friction]
     for(const source of sources) source.start()
-    this.servo={bus,motor,rotor,gear,filter,sources,lastPulse:-Infinity}
+    return {bus,motor,rotor,gear,filter,sources,lastPulse:-Infinity}
+  }
+
+  _stopServo(servo) {
+    const t=this.ctx.currentTime
+    servo.bus.gain.setTargetAtTime(0,t,.032)
+    for(const source of servo.sources) source.stop(t+.26)
+  }
+
+  // Derive speed from the slope of the door's smoothstep motion. No timed
+  // sound can run ahead of a paused, reversed or restored door.
+  setDoor(name,progress) {
+    if(!this.ctx||this.failed||this.muted||this.ctx.state!=='running'){
+      this.stopDoor()
+      return
+    }
+    if(this.doorMotor?.name!==name){
+      this.stopDoor()
+      this.doorMotor={...this._makeServo(),name}
+    }
+    const motor=this.doorMotor,t=this.ctx.currentTime
+    const speed=4*progress*(1-progress)
+    const hz=doorPitch[name]*(.58+.42*speed)
+    motor.motor.gain.setTargetAtTime(.45+1.32*speed,t,.042)
+    motor.rotor.frequency.setTargetAtTime(hz,t,.053)
+    motor.gear.frequency.setTargetAtTime(hz*3.04,t,.048)
+    motor.filter.frequency.setTargetAtTime(hz*(name==='airlock'?7.5:4.3),t,.056)
+  }
+
+  stopDoor(latched=false) {
+    if(!this.doorMotor)return
+    const pitch=doorPitch[this.doorMotor.name]
+    this._stopServo(this.doorMotor)
+    this.doorMotor=null
+    if(!latched||this.muted)return
+    // The travel limit cuts power, then the retaining pawl seats.
+    this._tone(0,92+pitch*.34,.26,.103,{to:38+pitch*.12,attack:.004})
+    this._hiss(0,pitch*6,.18,.13,{attack:.003,to:180})
+    this._tone(.064,pitch*2.7,.13,.042,{to:pitch*1.2,type:'triangle',attack:.003})
   }
 
   setAntenna(speedFraction,signalFraction) {
@@ -207,14 +247,13 @@ export class AudioSystem {
     const t=this.ctx.currentTime
     if (signalFraction<0) {
       if (this.servo) {
-        this.servo.bus.gain.setTargetAtTime(0,t,.045)
-        for(const source of this.servo.sources) source.stop(t+.36)
+        this._stopServo(this.servo)
         this.servo=null
       }
       return
     }
     if (this.ctx.state!=='running' || this.muted) return
-    if (!this.servo) this._startServo()
+    if (!this.servo) this.servo=this._makeServo()
     const speed=Math.min(1,Math.max(0,speedFraction))
     const signal=Math.min(1,Math.max(0,signalFraction))
     const servo=this.servo
@@ -349,7 +388,7 @@ export class AudioSystem {
     })
   }
 
-  update(dt,{moving=false,driving=false,speed=0,indoors=false,paused=false,oxygen=100}={}) {
+  update(dt,{moving=false,driving=false,railSpeed=0,speed=0,indoors=false,paused=false,oxygen=100}={}) {
     if (!this.ctx || this.failed || this.ctx.state!=='running') return
     const t=this.ctx.currentTime
     if (this.paused!==paused) {
@@ -358,16 +397,24 @@ export class AudioSystem {
     }
     if (this.muted) return
     if (this.musicEnabled && t+.21>=this.nextChord) this._score()
-    const velocity=Math.min(1,Math.abs(speed)/11)
-    if (driving || this.wasDriving) {
-      this.rover.gain.setTargetAtTime(driving&&!paused ? .19+.84*Math.sqrt(velocity) : 0,t,.115)
+    const traction=driving||railSpeed>0
+    const velocity=Math.min(1,railSpeed?railSpeed/40:Math.abs(speed)/11)
+    if(railSpeed&&!paused){
+      this.railBeat=(this.railBeat||0)-dt*railSpeed
+      if(this.railBeat<=0){
+        this.railBeat+=10
+        for(const lag of [0,.08])this._tone(lag,112,.14,.038*velocity,{bus:this.game,to:39})
+      }
+    }
+    if (traction || this.wasDriving) {
+      this.rover.gain.setTargetAtTime(traction&&!paused ? .19+(railSpeed?.54:.84)*Math.sqrt(velocity) : 0,t,.115)
       for (let i=0;i<3;i++) {
         this.motors[i].frequency.setTargetAtTime(
           [42,84,165][i]+velocity*[43,87,203][i]+.47*Math.sin(t*(i+1)),t,.158)
       }
       this.resonance.frequency.setTargetAtTime(112+120*velocity,t,.2)
     }
-    this.wasDriving=driving
+    this.wasDriving=traction
     if (paused) return
     if (moving && !driving) {
       if (this.step<=0) {
@@ -414,11 +461,23 @@ export class AudioSystem {
         this._tone(0,146.83,1.26,.061,{attack:.107})
         break
       case 'lift':
-        this._tone(0,92,.19,.069,{to:47})
-        this._hiss(.04,395,1.4,.055,{attack:.16,hold:.8,to:162})
-        this._tone(.08,64,1.34,.04,{type:'triangle',attack:.17,hold:.84,to:115})
-        this._hiss(1.39,516,.24,.092,{to:130})
-        this._tone(1.44,108,.25,.085,{to:41})
+      case 'hatch':
+      case 'airlock':
+      case 'platform':
+      case 'railGate':
+      case 'yardGate': {
+        const pitch=doorPitch[name]
+        // Lock pin release. The sustained motor and end stop follow the mesh.
+        this._hiss(0,1860,.083,.124,{attack:.003,to:470})
+        this._tone(.018,pitch*1.38,.22,.092,{attack:.004,to:pitch*.55})
+        this._hiss(.076,pitch*6,.21,.103,{attack:.004,to:164})
+        if(name==='airlock'||name==='platform')
+          this._hiss(.044,1720,.38,.094,{attack:.032,hold:.103,to:490})
+        if(pitch<100)this._tone(.109,pitch*1.6,.28,.073,{to:39,type:'triangle'})
+        break
+      }
+      case 'gateReady':
+        ping(0,659.26,.24,.033)
         break
       case 'door':
         this._hiss(0,387,.17,.172,{to:118})

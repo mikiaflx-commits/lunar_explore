@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import {Box3} from 'three'
 import {setLanguage} from '../locale.js'
 import {treasures,makeTreasures} from '../treasures.js'
-import {stations,walkable,yard,gatePoint,route} from '../sites.js'
+import {stations,walkable,yard,gatePoint,route,routeBlocks,clipSegment} from '../sites.js'
+import {zoneAt} from '../zones.js'
 import {heightAt,makeTerrain} from '../terrain.js'
 
 assert.equal(treasures.length,9)
@@ -26,16 +27,25 @@ for(const item of treasures){
   assert.match(item.hint,/\d+ m/)
 }
 setLanguage('zh')
+// Follow the two legs in the seed hint, starting just past the door apron.
+// A diagonal from the communications building would cross the railway.
+const control=stations.find(s=>s.type==='control')
+const seed=treasures.find(o=>o.id==='seed')
+assert.equal(seed.x-control.x,136)
+assert.equal(seed.z-control.z-4,136)
+for(let z=control.z+5;z<=seed.z;z+=.1)assert.ok(walkable(control.x,z))
+for(let x=control.x;x<=seed.x;x+=.1)assert.ok(walkable(x,seed.z))
 
 // Validate paths through the same station obstacles as the player. Inside a
 // dust wall, start from where the player can dismount after driving through.
-const corners=stations.flatMap(({x,z,w,d})=>[-1,1].flatMap(sign=>
-  [z-d-2,z+7].map(v=>({x:x+sign*(w+2),z:v}))))
 for(const item of treasures){
   const {x,z,id}=item
   const depot=yard(x,z)
   const start=depot?gatePoint(depot,true):{x:0,z:8.6}
-  const path=route(start,item,corners,walkable,.1)
+  const blocks=routeBlocks(depot,false)
+  const clear=(u,v)=>zoneAt(u,v)===zoneAt(start.x,start.z)&&yard(u,v)===depot&&walkable(u,v)
+  const corners=blocks.flatMap(([l,r,n,s])=>[l-.38,r+.38].flatMap(x=>[n-.38,s+.38].map(z=>({x,z}))))
+  const path=route(start,item,corners,clear,(a,b)=>blocks.every(box=>!clipSegment(a,b,box)))
   assert.ok(path.length,id+' not reachable on foot')
   let from=start
   for(const to of path){
@@ -52,10 +62,11 @@ for(const item of treasures){
     assert.ok(walkable(x+2*Math.cos(a),z+2*Math.sin(a)),id+' lacks room to approach')
   }
 }
-const group=makeTreasures()
-group.updateMatrixWorld(true)
+let group
 for(const lite of [true,false]){
   const {sample}=makeTerrain({lite}).userData
+  group=makeTreasures()
+  group.updateMatrixWorld(true)
   for(const item of treasures){
     const {x,z,id}=item
     const object=group.getObjectByName(id)

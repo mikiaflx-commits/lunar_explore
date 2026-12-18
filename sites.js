@@ -1,11 +1,16 @@
+import {zoneClear,radius,trackZ,stops,eastX} from './zones.js'
+import {plants,plantBounds} from './plants.js'
 import {t,isEN} from './locale.js'
 // World coordinates use metres and north points along −Z. Station IDs follow
 // construction dates. Array order is the order in which the network recovers.
 export const stations=[
- {x:-34,z:-44,w:12.4,d:24.4,get name(){return t('能源站','Power')},id:'01',type:'power',get mission(){return t('恢复能源站供电','Restore the power grid')}},
+ {x:-34,z:-44,w:12.4,d:24.4,get name(){return t('能源站','Power Bus')},id:'01',type:'power',get mission(){return t('修复能源站配电母线','Restore the distribution bus')}},
  {x:-3,z:-82,w:14.6,d:27.2,get name(){return t('中继站','Relay')},id:'02',type:'relay',get mission(){return t('校准中继信号','Trace the signal')}},
  {x:-192,z:-142,w:13.2,d:31.2,get name(){return t('冰井站','Ice Well')},id:'04',type:'ice',remote:true,gate:0,get mission(){return t('解冻冷却管路','Thaw the coolant lines')}},
  {x:207,z:-124,w:11.2,d:19.2,get name(){return t('授时站','Time Lab')},id:'05',type:'clock',remote:true,gate:0,get mission(){return t('修正月面时钟','Sync the clocks')}},
+ {x:eastX-72,z:28,w:13.6,d:26.4,get name(){return t('地震观测站','Seismic Array')},id:'06',type:'seismic',get mission(){return t('校准检波阵列','Calibrate geophones')}},
+ {x:eastX+78,z:14,w:16.8,d:23.2,get name(){return t('循环泵站','Pump House')},id:'07',type:'pump',get mission(){return t('重启循环泵','Restart circulation')}},
+ {x:eastX+2,z:-108,w:12.8,d:29.4,get name(){return t('深层控制站','Deep Control')},id:'08',type:'refuge',get mission(){return t('接通遥测线路','Restore telemetry')}},
  {x:18,z:-26,w:18.2,d:22.2,get name(){return t('通信中心','Control')},id:'03',type:'control',get mission(){return t('重建地月通信','Contact Earth')}}
 ]
 // The ice well has a torn service gallery open to vacuum on its east side.
@@ -73,7 +78,7 @@ export function drawBreach(c,scale,small){
   }
   c.restore()
 }
-export const radius=365
+export {radius}
 export const depots=stations.filter(s=>s.remote)
 export const yard=(x,z)=>depots.find(s=>Math.abs(x-s.x)<33&&z-s.z> -43&&z-s.z<31)
 export const gatePoint=(s,inside=false)=>({x:s.x,z:s.z+(inside?19:44)})
@@ -82,15 +87,19 @@ export function wallsClear(x,z,margin,vehicle=false){
     const u=Math.abs(x-s.x),v=z-s.z,t=margin+.52
     if(u>33+t||v< -43-t||v>31+t)continue
     if(u>=33-t||v<=-43+t)return false
-    if(v>=31-t&&!(vehicle&&u<6-margin-.12&&s.gate>.94))return false
+    if(v>=31-t&&!(vehicle&&u<6-margin-.12&&s.gate===1))return false
   }
   return true
 }
 function footprints(r){
-  return stations.flatMap(({x,z,w,d})=>[
+  return [
+    ...plants.flatMap(p=>plantBounds(p.zone,r)),
+    [stops[0]-18-r,stops[1]+18+r,trackZ-4-r,trackZ+4+r],
+    ...stops.map(x=>[x-18-r,x+18+r,trackZ+3,trackZ+10+r]),
+    ...stations.flatMap(({x,z,w,d})=>[
     [x-w-r,x+w+r,z-d-r,z+.58+r],
     [x-2.55-r,x+2.55+r,z,z+4.22+r]
-  ])
+  ])]
 }
 // Movement, the airlock, and the camera probe these same margins each frame.
 const bounds=new Map([.18,.22,.36,.41,2.65].map(r=>[r,footprints(r)]))
@@ -100,17 +109,17 @@ export function outside(x,z,r=.41){
   const blocks=bounds.get(r)||footprints(r)
   return !blocks.some(b=>x>b[0]&&x<b[1]&&z>b[2]&&z<b[3])
 }
-export const walkable=(x,z)=>Math.hypot(x,z)<radius&&outside(x,z)&&wallsClear(x,z,.42)
+export const walkable=(x,z)=>zoneClear(x,z,1.8)&&outside(x,z)&&wallsClear(x,z,.42)
 export function driveable(x,z){
-  return Math.hypot(x,z)<radius-3&&outside(x,z,2.65)&&wallsClear(x,z,2.65,true)&&
-    aprons.every(b=>x<b[0]||x>b[1]||z<b[2]||z>b[3])
+  return zoneClear(x,z,4.4)&&outside(x,z,2.65)&&wallsClear(x,z,2.65,true)&&
+    stops.every(s=>Math.abs(x-s)>5||z<trackZ||z>trackZ+15)&&aprons.every(b=>x<b[0]||x>b[1]||z<b[2]||z>b[3])
 }
 
 // Guidance stops before a manual gate crossing. The current yard and world
 // boundary are convex, so endpoint checks suffice for those outer limits.
 export function routeBlocks(site,vehicle){
   const t=.52+(vehicle?2.65:.42)
-  const blocks=vehicle?[...driving,...aprons]:[...walking]
+  const blocks=vehicle?[...driving,...aprons,...stops.map(x=>[x-5,x+5,trackZ,trackZ+15])]:[...walking]
   for(const s of depots){
     if(s!==site)blocks.push([s.x-33-t,s.x+33+t,s.z-43-t,s.z+31+t])
   }

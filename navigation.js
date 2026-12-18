@@ -1,4 +1,7 @@
 import {t,isEN} from './locale.js'
+import {plants} from './plants.js'
+import {radius,zoneAt,eastX,stops,trackZ,gateXs,railLength} from './zones.js'
+import {platform,trainX,railName,railPhase,gateOpening} from './rail.js'
 import { heightAt } from './terrain.js';
 
 const TAU = Math.PI * 2, DEG = 180 / Math.PI;
@@ -9,9 +12,10 @@ const bearings = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const canvasState = new WeakMap();
 
-function layer(size) {
+function layer(size,height=size) {
   const paper = document.createElement('canvas');
-  paper.width = paper.height = size;
+  paper.width = size;
+  paper.height = height;
   return paper.getContext('2d');
 }
 function frame(canvas, w, h = w) {
@@ -106,23 +110,29 @@ export function drawCompass(canvas, yaw, goalYaw) {
 
 // Trace terrain isolines once. Both displays then sample the same north-up
 // chart, including the level landing pads and the depressions of the craters.
-let relief;
+const relief = new Map();
 const halfSpan = 450, density = 2;
-function contours() {
-  if (relief) return relief;
-  const c = layer(halfSpan * density * 2);
+// The car's radar needs only a narrow ribbon through the uninhabited pass.
+// Reuse the basin resolution without allocating a third full-size chart.
+const passCenter=eastX/2,passHalfHeight=90
+function contours(center) {
+  if (relief.has(center)) return relief.get(center);
+  const pass=center===passCenter
+  const extent=pass?passHalfHeight:halfSpan
+  const c = layer(halfSpan*density*2,extent*density*2)
   const n = 420, stride = n + 1, step = c.canvas.width / n;
-  const h = new Float32Array(stride * stride);
-  for (let j = 0; j <= n; j++) {
+  const rows=Math.round(n*extent/halfSpan)
+  const h = new Float32Array(stride * (rows+1));
+  for (let j = 0; j <= rows; j++) {
     for (let i = 0; i <= n; i++) {
-      const y = heightAt((i / n * 2 - 1) * halfSpan, (j / n * 2 - 1) * halfSpan);
+      const y = heightAt(center+(i / n * 2 - 1) * halfSpan, (pass?trackZ:0)+(j/rows*2-1)*extent);
       h[j * stride + i] = Math.asinh(y * 0.82) * 7.4;
     }
   }
   c.lineCap = c.lineJoin = 'round';
   for (const major of [false, true]) {
     c.beginPath();
-    for (let j = 0; j < n; j++) {
+    for (let j = 0; j < rows; j++) {
       for (let i = 0; i < n; i++) {
         const k = j * stride + i, x = i * step, y = j * step;
         const a = h[k], b = h[k + 1], d = h[k + stride], e = h[k + stride + 1];
@@ -145,13 +155,16 @@ function contours() {
     }
     stroke(c, major ? '#76b4d95a' : '#76b4d930', major ? 1.7 : 1.1);
   }
-  relief = c.canvas;
-  return relief;
+  relief.set(center,c.canvas);
+  return c.canvas;
 }
 
 function terrain(c, x, z, scale, width) {
   const span = width * density / scale;
-  c.drawImage(contours(), (x + halfSpan) * density - span / 2, (z + halfSpan) * density - span / 2,
+  const pass=Math.abs(x-passCenter)<passCenter/2&&Math.abs(z-trackZ)+span/(2*density)<=passHalfHeight
+  const center=pass?passCenter:x>passCenter?eastX:0
+  const top=pass?trackZ-passHalfHeight:-halfSpan
+  c.drawImage(contours(center), (x-center + halfSpan) * density - span / 2, (z-top) * density - span / 2,
     span, span, 0, 0, width, width);
 }
 
@@ -230,10 +243,11 @@ function bezel() {
   return surround;
 }
 
-export function drawRadar(canvas, player, rover, stations, stage) {
+export function drawRadar(canvas, player, rover, stations, stage, train, state) {
   const {x,z,yaw} = player;
   const key = [Math.round(x*6), Math.round(z*6), Math.round(yaw*250),
-    rover && Math.round(rover.x*6), rover && Math.round(rover.z*6), stage].join('/');
+    rover && Math.round(rover.x*6), rover && Math.round(rover.z*6), stage,
+    state?.power,state?.restarted,Math.round(gateOpening(train,0,state?.restarted)*16),Math.round(gateOpening(train,1,state?.restarted)*16)].join('/');
   if (canvasState.get(canvas) === key) return;
   canvasState.set(canvas, key);
   const c = frame(canvas, 392);
@@ -266,7 +280,18 @@ export function drawRadar(canvas, player, rover, stations, stage) {
     c.stroke();line(c,a-18,b+93,a+18,b+93,ice,3)
     c.restore()
   }
-  const goal = stations[stage];
+  const zone=zoneAt(x,z)
+  c.save();c.beginPath();c.arc(0,0,144,0,TAU);c.clip()
+  for(const center of [0,eastX])circle(c,(center-x)*scale,-z*scale,radius*scale,null,'#ccb491',3)
+  line(c,(stops[0]-x)*scale,(trackZ-z)*scale,(stops[1]-x)*scale,(trackZ-z)*scale,'#62cce1',5)
+  gateXs.forEach((gx,i)=>gateMark(c,(gx-x)*scale,(trackZ-z)*scale,gateOpening(train,i,state?.restarted)))
+  c.restore()
+  const s=state?.power?.[zone]===false?plants[zone]:stations[stage]
+  if(zone>=0&&s!==plants[zone]){
+    const {u,v}=pin(plants[zone],35)
+    poly(c,[u,v-10,u+8,v,u,v+10,u-8,v],ice,ink,2)
+  }
+  const goal=train?.aboard||zone<0?null:s&&zoneAt(s.x,s.z)!==zone?platform(zone):s
   if (goal) {
     const {u,v} = pin(goal, 36);
     c.setLineDash([6,8]);
@@ -274,7 +299,7 @@ export function drawRadar(canvas, player, rover, stations, stage) {
     c.setLineDash([]);
   }
   stations.forEach((station, i) => {
-    if (station === goal) return;
+    if (station === goal||zoneAt(station.x,station.z)!==zone) return;
     const {u,v} = pin(station, 32);
     const tint = i < stage ? ice : '#d8e8f4';
     poly(c, [u-7,v-8, u+7,v-8, u+7,v+8, u-7,v+8], ink, tint, 2.5);
@@ -300,7 +325,7 @@ export function drawRadar(canvas, player, rover, stations, stage) {
 }
 
 function mapGrid(c, cx, cz, scale) {
-  const spacing = scale > 3.9 ? 20 : 40;
+  const spacing = scale < 1.5 ? 100 : scale > 3.9 ? 20 : 40;
   const span = 450 / scale;
   for (let axis = 0; axis <= 1; axis++) {
     const center = axis ? cz : cx;
@@ -361,7 +386,12 @@ function stationIcon(c, point) {
     'M-14 -5Q-14 15 6 15L-14 -5ZM-4 5L9 -8M4 -14Q14 -14 15 -3M4 -8Q9 -8 9 -3',
     'M0 -16V16M-14 -8L14 8M-14 8L14 -8M-5 -13L0 -8L5 -13M-5 13L0 8L5 13',
     'M0 14A14 14 0 1 0 0 -14A14 14 0 1 0 0 14M0 -8V0L7 4',
-    'M-16 -7Q-6 0 -16 7M16 -7Q6 0 16 7M-10 -13Q4 0 -10 13M10 -13Q-4 0 10 13'
+    'M-17 0H-10L-7 -10L-2 14L3 -15L7 6L10 0H17',
+    'M0 -16Q22 6 7 13Q0 18 -7 13Q-22 6 0 -16ZM-6 4L-3 8',
+    'M-12 -12L0 -3L12 -12M-12 1L0 10L12 1',
+    'M-16 -7Q-6 0 -16 7M16 -7Q6 0 16 7M-10 -13Q4 0 -10 13M10 -13Q-4 0 10 13',
+    'M-12 10V-13H12V10ZM-12 0H12M-7 5H-5M5 5H7M-6 10L-12 16M6 10L12 16',
+    'M-15 9L-11 -10H11L15 9ZM-6 -10L-8 9M6 -10L8 9M-13 0H13M0 9V15M-6 15H6'
   ][index]));
   c.restore();
 }
@@ -414,16 +444,58 @@ function layoutPoints(c, points) {
   }
 }
 
-export function drawMap(canvas, player, rover, stations, stage) {
+function gateMark(c,x,y,open){
+  const tint=open===1?'#70fabb':amber
+  for(const side of [-1,1]){
+    const from=y+side*open*15,to=from+side*14
+    line(c,x,from,x,to,ink,11)
+    line(c,x,from,x,to,tint,6)
+  }
+}
+
+function overview(c,player,all,stage,train,state){
+  const q={zone:0,seconds:0,...train}
+  c.fillStyle='#081825';c.fillRect(0,0,900,900)
+  const scale=810/(eastX+radius*2),px=x=>450+(x-passCenter)*scale,py=z=>425+z*scale
+  const y=py(trackZ)
+  c.drawImage(contours(passCenter),px(passCenter-halfSpan),y-passHalfHeight*scale,2*halfSpan*scale,2*passHalfHeight*scale)
+  for(const center of [0,eastX]){
+    const x=px(center)
+    c.save()
+    const i=Number(!!center)
+    const tint=!state?.power?.[i]?'#7c8d9e':state.restarted[i]?'#5ec6ff':'#ff695e'
+    circle(c,x,py(0),radius*scale,'#133247',tint,4)
+    c.clip()
+    c.translate(x-450,py(0)-450)
+    terrain(c,center,0,scale,900)
+    c.restore()
+    label(c,center?t('回声谷','ECHO BASIN'):t('静海基地','TRANQUILITY'),x,172,white,'bold 35px '+sans)
+    label(c,!state?.power?.[i]?t('断电','OFFLINE'):state.restarted[i]?t('铁路在线','RAIL ONLINE'):t('应急供电','EMERGENCY'),x,625,tint,'bold 23px '+sans)
+    label(c,(center?'E':'W')+'   /   '+center+' m',x,217,ice,'22px '+mono)
+  }
+  line(c,px(stops[0]),y,px(stops[1]),y,ink,16)
+  line(c,px(stops[0]),y,px(stops[1]),y,ice,8)
+  gateXs.forEach((gx,i)=>gateMark(c,px(gx),y,gateOpening(q,i,state?.restarted)))
+  for(const [i,stop] of stops.entries()){
+    const x=px(stop)
+    circle(c,x,y,10,ink,ice,4)
+    label(c,railName(i),x,y+51,white,'bold 24px '+sans,4)
+  }
+  all.forEach((s,i)=>circle(c,px(s.x),py(s.z),i===stage?11:7,i===stage?amber:i<stage?ice:white,ink,2))
+  const pos=px(trainX(q))
+  c.fillStyle=q.fixed?white:amber;c.fillRect(pos-21,y-8,42,16)
+  arrow(c,px(player.x),py(player.z),player.yaw,1.14)
+  label(c,t('自动驾驶专线','AUTOMATIC RAIL')+'  ·  '+railLength+' m',450,705,ice,'bold 31px '+sans)
+  label(c,q.fixed||q.moving?railPhase(q,state?.restarted):t('牵引离线','TRACTION OFFLINE'),450,762,amber,'bold 29px '+sans)
+}
+
+export function drawMap(canvas, player, rover, all, stage, train, full, state) {
   const c = frame(canvas,900);
+  if(full)return overview(c,player,all,stage,train,state)
+  const zone=zoneAt(player.x,player.z)
+  const stations=all.filter(s=>zoneAt(s.x,s.z)===zone)
   const driving = rover && Math.hypot(rover.x-player.x, rover.z-player.z) < 0.65;
-  const all = [...stations, player];
-  if (rover && !driving) all.push(rover);
-  const xx = all.map(p => p.x), zz = all.map(p => p.z);
-  const left = Math.min(...xx), right = Math.max(...xx);
-  const near = Math.max(...zz), far = Math.min(...zz);
-  const cx = (left+right)/2, cz = (near+far)/2;
-  const scale = Math.min(6.3, 610 / Math.max(right-left, near-far, 1));
+  const cx=zone*eastX,cz=0,scale=1.04
   const project = p => ({x:450+(p.x-cx)*scale, y:450+(p.z-cz)*scale});
   const glow = c.createRadialGradient(450,450,12,450,450,620);
   glow.addColorStop(0,'#102e43');
@@ -432,6 +504,14 @@ export function drawMap(canvas, player, rover, stations, stage) {
   c.fillRect(0,0,900,900);
   terrain(c,cx,cz,scale,900);
   mapGrid(c,cx,cz,scale);
+  circle(c,450,450,radius*scale,null,'#beaf8cbb',4)
+  const start=project({x:stops[zone],z:trackZ})
+  line(c,start.x,start.y,zone?0:900,start.y,'#67daebaa',7)
+  const generator={...plants[zone],w:10,d:10}
+  stations.push(generator)
+  const target=state?.power?.[zone]===false?generator:all[stage]
+  const focus=target&&zoneAt(target.x,target.z)!==zone?stations.length:stations.indexOf(target)
+  stations.push({x:stops[zone],z:trackZ,w:18,d:4,name:railName(zone)})
   for(const st of stations){
     const q=project(st)
     if(st.remote){
@@ -445,13 +525,13 @@ export function drawMap(canvas, player, rover, stations, stage) {
   }
   const self = {...project(player),r:27,name:driving?t('驾驶中','Driving'):t('你的位置','You'),tint:ice};
   const points = stations.map((p,i) => ({
-    ...project(p), name:p.name, index:i, current:stage===i,
-    tint:stage === i ? amber : white, r:stage === i ? 39 : 27
+    ...project(p), name:p.name, index:p.plant?9:all.includes(p)?all.indexOf(p):8, current:focus===i,
+    tint:focus === i ? amber : white, r:focus === i ? 39 : 27
   }));
   fieldOfView(c,self.x,self.y,player.yaw,165);
-  if (points[stage]) {
+  if (points[focus]) {
     c.setLineDash([8,10]);
-    line(c,self.x,self.y,points[stage].x,points[stage].y,'#ffad6c99',2.6);
+    line(c,self.x,self.y,points[focus].x,points[focus].y,'#ffad6c99',2.6);
     c.setLineDash([]);
   }
   const truck = rover && !driving && {...project(rover),r:25,name:t('月球车','Rover'),tint:ice};
